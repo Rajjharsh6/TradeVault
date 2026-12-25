@@ -5,6 +5,7 @@
 
 <div class="panel">
     <form method="POST" action="{{ url_for('add_trade') }}" class="trade-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-section-title">Trade Details</div>
         <div class="form-grid">
             <div class="form-group">
