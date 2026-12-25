@@ -8,12 +8,15 @@ from flask import (
 )
 from dotenv import load_dotenv
 from supabase import create_client, Client
+from flask_wtf.csrf import CSRFProtect
 
 load_dotenv()
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
-SECRET_KEY = os.environ.get("SECRET_KEY", "dev-secret-key-change-me")
+SECRET_KEY = os.environ.get("SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError("SECRET_KEY must be set to a strong, random value in your environment")
 
 if not SUPABASE_URL or not SUPABASE_KEY:
     raise RuntimeError(
@@ -22,9 +25,12 @@ if not SUPABASE_URL or not SUPABASE_KEY:
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true")
+csrf = CSRFProtect(app)
 
-# Base (anon) client - used for auth operations (login/register)
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+def new_supabase_client() -> Client:
+    """Return an isolated Supabase client; never share mutable auth state."""
+    return create_client(SUPABASE_URL, SUPABASE_KEY)
 
 
 # =========================================================
@@ -37,18 +43,22 @@ def get_user_client() -> Client:
     user, so that Row Level Security policies apply and the user can
     only read/write their own data.
     """
-    client = create_client(SUPABASE_URL, SUPABASE_KEY)
+    client = new_supabase_client()
     access_token = session.get("access_token")
     refresh_token = session.get("refresh_token")
-    if access_token and refresh_token:
-        try:
-            client.auth.set_session(access_token, refresh_token)
-        except Exception:
-            pass
-        try:
-            client.postgrest.auth(access_token)
-        except Exception:
-            pass
+    if not access_token or not refresh_token:
+        raise RuntimeError("Your session has expired. Please log in again.")
+    auth_response = client.auth.set_session(access_token, refresh_token)
+    refreshed = getattr(auth_response, "session", None)
+    if refreshed:
+        session["access_token"] = refreshed.access_token
+        session["refresh_token"] = refreshed.refresh_token
+    else:
+        current = getattr(client.auth, "_session", None)
+        if current:
+            session["access_token"] = current.access_token
+            session["refresh_token"] = current.refresh_token
+    client.postgrest.auth(session["access_token"])
     return client
 
 
@@ -80,6 +90,11 @@ def to_text(value):
     return (value or "").strip()
 
 
+def outcome_from_pnl(value):
+    pnl = to_float(value)
+    return "Win" if pnl > 0 else "Loss" if pnl < 0 else "Breakeven"
+
+
 def compute_stats(trades):
     """Compute dashboard/analytics statistics from a list of trade dicts."""
     stats = {
@@ -91,7 +106,7 @@ def compute_stats(trades):
         "net_pnl": 0.0,
         "avg_win": 0.0,
         "avg_loss": 0.0,
-        "profit_factor": 0.0,
+        "profit_factor": "N/A",
         "best_trade": 0.0,
         "worst_trade": 0.0,
         "max_win_streak": 0,
@@ -112,7 +127,7 @@ def compute_stats(trades):
     for t in sorted_trades:
         pnl = to_float(t.get("profit_loss"))
         stats["net_pnl"] += pnl
-        result = (t.get("result") or "").lower()
+        result = "win" if pnl > 0 else "loss" if pnl < 0 else "breakeven"
 
         if pnl > stats["best_trade"]:
             stats["best_trade"] = pnl
@@ -143,7 +158,7 @@ def compute_stats(trades):
     stats["win_rate"] = round((stats["wins"] / decided) * 100, 2) if decided else 0.0
     stats["avg_win"] = round(sum(win_amounts) / len(win_amounts), 2) if win_amounts else 0.0
     stats["avg_loss"] = round(sum(loss_amounts) / len(loss_amounts), 2) if loss_amounts else 0.0
-    stats["profit_factor"] = round(gross_profit / gross_loss, 2) if gross_loss > 0 else (gross_profit if gross_profit > 0 else 0.0)
+    stats["profit_factor"] = round(gross_profit / gross_loss, 2) if gross_loss > 0 else ("∞" if gross_profit > 0 else "N/A")
     stats["net_pnl"] = round(stats["net_pnl"], 2)
     stats["best_trade"] = round(stats["best_trade"], 2)
     stats["worst_trade"] = round(stats["worst_trade"], 2)
@@ -180,9 +195,21 @@ def group_pnl_by_date(trades):
 
 
 def fetch_trades(user_id):
+    # Supabase/PostgREST defaults to a maximum of 1,000 rows per response.
     client = get_user_client()
-    result = client.table("trades").select("*").eq("user_id", user_id).order("trade_date", desc=False).execute()
-    return result.data or []
+    rows, page_size, offset = [], 1000, 0
+    while True:
+        result = (client.table("trades").select("*").eq("user_id", user_id)
+                  .order("trade_date", desc=False).order("id", desc=False)
+                  .range(offset, offset + page_size - 1).execute())
+        batch = result.data or []
+        for trade in batch:
+            trade["result"] = outcome_from_pnl(trade.get("profit_loss"))
+        rows.extend(batch)
+        if len(batch) < page_size:
+            break
+        offset += page_size
+    return rows
 
 
 # =========================================================
@@ -210,7 +237,8 @@ def login():
             return render_template("login.html")
 
         try:
-            response = supabase.auth.sign_in_with_password(
+            auth_client = new_supabase_client()
+            response = auth_client.auth.sign_in_with_password(
                 {"email": email, "password": password}
             )
             if response.user and response.session:
@@ -254,7 +282,8 @@ def register():
             return render_template("register.html")
 
         try:
-            response = supabase.auth.sign_up(
+            auth_client = new_supabase_client()
+            response = auth_client.auth.sign_up(
                 {"email": email, "password": password}
             )
             if response.user:
@@ -276,7 +305,10 @@ def forgot_password():
             flash("Please enter your email address.", "error")
             return render_template("forgot_password.html")
         try:
-            supabase.auth.reset_password_for_email(email)
+            auth_client = new_supabase_client()
+            auth_client.auth.reset_password_for_email(
+                email, options={"redirect_to": url_for("reset_password", _external=True)}
+            )
         except Exception:
             pass
         flash("If an account exists for that email, a reset link has been sent.", "success")
@@ -284,10 +316,39 @@ def forgot_password():
     return render_template("forgot_password.html")
 
 
-@app.route("/logout")
+@app.route("/reset-password", methods=["GET", "POST"])
+def reset_password():
+    if request.method == "POST":
+        access_token = request.form.get("access_token", "").strip()
+        refresh_token = request.form.get("refresh_token", "").strip()
+        password = request.form.get("password", "")
+        confirm = request.form.get("confirm_password", "")
+        if len(password) < 8:
+            flash("Password must be at least 8 characters long.", "error")
+            return render_template("reset_password.html")
+        if password != confirm:
+            flash("Passwords do not match.", "error")
+            return render_template("reset_password.html")
+        try:
+            if not access_token or not refresh_token:
+                raise ValueError("The reset link is missing or expired. Request a new one.")
+            auth_client = new_supabase_client()
+            auth_client.auth.set_session(access_token, refresh_token)
+            auth_client.auth.update_user({"password": password})
+            flash("Password updated. Please log in with your new password.", "success")
+            return redirect(url_for("login"))
+        except Exception as exc:
+            flash(f"Could not reset password: {str(exc)}", "error")
+    return render_template("reset_password.html")
+
+
+@app.route("/logout", methods=["POST"])
 def logout():
     try:
-        supabase.auth.sign_out()
+        if session.get("access_token") and session.get("refresh_token"):
+            auth_client = new_supabase_client()
+            auth_client.auth.set_session(session["access_token"], session["refresh_token"])
+            auth_client.auth.sign_out()
     except Exception:
         pass
     session.clear()
@@ -353,7 +414,7 @@ def add_trade():
             "session": to_text(request.form.get("session")) or None,
             "timeframe": to_text(request.form.get("timeframe")) or None,
             "market_condition": to_text(request.form.get("market_condition")) or None,
-            "result": to_text(request.form.get("result")),
+            "result": outcome_from_pnl(request.form.get("profit_loss")),
             "notes": to_text(request.form.get("notes")) or None,
             "mistakes": to_text(request.form.get("mistakes")) or None,
             "emotions": to_text(request.form.get("emotions")) or None,
@@ -427,10 +488,18 @@ def trades():
     filtered = sorted(filtered, key=lambda t: t.get("trade_date") or "", reverse=(sort_order == "desc"))
 
     symbols = sorted({t.get("symbol") for t in all_trades if t.get("symbol")})
+    page_size = 50
+    page = max(1, request.args.get("page", 1, type=int))
+    total_pages = max(1, (len(filtered) + page_size - 1) // page_size)
+    page = min(page, total_pages)
+    paginated_trades = filtered[(page - 1) * page_size:page * page_size]
 
     return render_template(
         "trades.html",
-        trades=filtered,
+        trades=paginated_trades,
+        page=page,
+        total_pages=total_pages,
+        total_trades=len(filtered),
         symbols=symbols,
         filters={
             "symbol": symbol_filter,
@@ -478,7 +547,7 @@ def edit_trade(trade_id):
             "session": request.form.get("session"),
             "timeframe": request.form.get("timeframe"),
             "market_condition": request.form.get("market_condition"),
-            "result": request.form.get("result"),
+            "result": outcome_from_pnl(request.form.get("profit_loss")),
             "notes": request.form.get("notes"),
             "mistakes": request.form.get("mistakes"),
             "emotions": request.form.get("emotions"),
