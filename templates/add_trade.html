@@ -4,7 +4,7 @@
 {% block content %}
 
 <div class="panel">
-    <form method="POST" action="{{ url_for('add_trade') }}" class="trade-form">
+    <form method="POST" action="{{ url_for('add_trade') }}" class="trade-form" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-section-title">Trade Details</div>
         <div class="form-grid">
@@ -92,9 +92,11 @@
                 <label for="emotions">Emotions</label>
                 <input type="text" id="emotions" name="emotions" placeholder="e.g. Confident, Anxious" value="{{ form_data.emotions or '' }}">
             </div>
-            <div class="form-group">
-                <label for="screenshot_url">Screenshot URL</label>
-                <input type="url" id="screenshot_url" name="screenshot_url" placeholder="https://..." value="{{ form_data.screenshot_url or '' }}">
+            <div class="form-group screenshot-upload-field">
+                <label for="screenshot">Trade Screenshot</label>
+                <input type="file" id="screenshot" name="screenshot" accept="image/jpeg,image/png,image/webp">
+                <small>JPG, PNG or WEBP · up to 12 MB. Automatically resized and compressed before secure storage.</small>
+                <div id="screenshotPreview" class="screenshot-preview" hidden><img id="screenshotPreviewImage" alt="Screenshot preview"><span id="screenshotSize"></span></div>
             </div>
         </div>
 
