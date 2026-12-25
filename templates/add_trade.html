@@ -21,8 +21,8 @@
                 <input type="text" id="direction" name="direction" placeholder="e.g. Long or Short" value="{{ form_data.direction or '' }}" required>
             </div>
             <div class="form-group">
-                <label for="result">Trade Result *</label>
-                <input type="text" id="result" name="result" placeholder="e.g. Win, Loss, or Breakeven" value="{{ form_data.result or '' }}" required>
+                <label for="result">Trade Result (calculated from P&amp;L)</label>
+                <input type="text" id="result" name="result" value="{{ form_data.result or '' }}" placeholder="Calculated automatically" readonly>
             </div>
         </div>
 
