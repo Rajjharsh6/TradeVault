@@ -11,6 +11,34 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
+
+    // Screenshot preview and approximate client-side size feedback.
+    var screenshotInput = document.getElementById("screenshot");
+    var preview = document.getElementById("screenshotPreview");
+    var previewImage = document.getElementById("screenshotPreviewImage");
+    var previewSize = document.getElementById("screenshotSize");
+    if (screenshotInput && preview && previewImage && previewSize) {
+        screenshotInput.addEventListener("change", function () {
+            var file = screenshotInput.files && screenshotInput.files[0];
+            if (!file) { preview.hidden = true; return; }
+            if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+                screenshotInput.value = "";
+                preview.hidden = true;
+                alert("Choose a JPG, PNG or WEBP image.");
+                return;
+            }
+            if (file.size > 12 * 1024 * 1024) {
+                screenshotInput.value = "";
+                preview.hidden = true;
+                alert("Choose a screenshot smaller than 12 MB.");
+                return;
+            }
+            previewImage.src = URL.createObjectURL(file);
+            previewSize.textContent = "Original: " + (file.size / 1024).toFixed(0) + " KB · compressed automatically on save";
+            preview.hidden = false;
+        });
+    }
+
     // Sidebar toggle (mobile)
     var toggleBtn = document.getElementById("sidebarToggle");
     var sidebar = document.getElementById("sidebar");
