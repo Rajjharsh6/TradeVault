@@ -76,6 +76,10 @@ def to_float(value, default=0.0):
         return default
 
 
+def to_text(value):
+    return (value or "").strip()
+
+
 def compute_stats(trades):
     """Compute dashboard/analytics statistics from a list of trade dicts."""
     stats = {
@@ -335,29 +339,36 @@ def add_trade():
 
         trade_data = {
             "user_id": user_id,
-            "trade_date": request.form.get("trade_date"),
-            "symbol": request.form.get("symbol", "").upper().strip(),
-            "direction": request.form.get("direction"),
-            "entry_price": to_float(request.form.get("entry_price")),
+            "trade_date": to_text(request.form.get("trade_date")),
+            "symbol": to_text(request.form.get("symbol")).upper(),
+            "direction": to_text(request.form.get("direction")),
+            "entry_price": to_float(request.form.get("entry_price"), None),
             "exit_price": to_float(request.form.get("exit_price"), None),
             "stop_loss": to_float(request.form.get("stop_loss"), None),
             "take_profit": to_float(request.form.get("take_profit"), None),
             "lot_size": to_float(request.form.get("lot_size"), None),
             "risk_percent": to_float(request.form.get("risk_percent"), None),
-            "profit_loss": to_float(request.form.get("profit_loss")),
-            "strategy": request.form.get("strategy"),
-            "session": request.form.get("session"),
-            "timeframe": request.form.get("timeframe"),
-            "market_condition": request.form.get("market_condition"),
-            "result": request.form.get("result"),
-            "notes": request.form.get("notes"),
-            "mistakes": request.form.get("mistakes"),
-            "emotions": request.form.get("emotions"),
-            "screenshot_url": request.form.get("screenshot_url"),
+            "profit_loss": to_float(request.form.get("profit_loss"), None),
+            "strategy": to_text(request.form.get("strategy")) or None,
+            "session": to_text(request.form.get("session")) or None,
+            "timeframe": to_text(request.form.get("timeframe")) or None,
+            "market_condition": to_text(request.form.get("market_condition")) or None,
+            "result": to_text(request.form.get("result")),
+            "notes": to_text(request.form.get("notes")) or None,
+            "mistakes": to_text(request.form.get("mistakes")) or None,
+            "emotions": to_text(request.form.get("emotions")) or None,
+            "screenshot_url": to_text(request.form.get("screenshot_url")) or None,
         }
 
-        if not trade_data["trade_date"] or not trade_data["symbol"] or not trade_data["direction"]:
-            flash("Trade date, symbol, and direction are required.", "error")
+        if (
+            not trade_data["trade_date"]
+            or not trade_data["symbol"]
+            or not trade_data["direction"]
+            or not trade_data["result"]
+            or trade_data["entry_price"] is None
+            or trade_data["profit_loss"] is None
+        ):
+            flash("Trade date, symbol, direction, result, entry price, and profit/loss are required.", "error")
             return render_template("add_trade.html", form_data=request.form)
 
         try:

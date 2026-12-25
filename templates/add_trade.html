@@ -17,20 +17,11 @@
             </div>
             <div class="form-group">
                 <label for="direction">Direction *</label>
-                <select id="direction" name="direction" required>
-                    <option value="">Select</option>
-                    <option value="Long" {% if form_data.direction == 'Long' %}selected{% endif %}>Long</option>
-                    <option value="Short" {% if form_data.direction == 'Short' %}selected{% endif %}>Short</option>
-                </select>
+                <input type="text" id="direction" name="direction" placeholder="e.g. Long or Short" value="{{ form_data.direction or '' }}" required>
             </div>
             <div class="form-group">
                 <label for="result">Trade Result *</label>
-                <select id="result" name="result" required>
-                    <option value="">Select</option>
-                    <option value="Win" {% if form_data.result == 'Win' %}selected{% endif %}>Win</option>
-                    <option value="Loss" {% if form_data.result == 'Loss' %}selected{% endif %}>Loss</option>
-                    <option value="Breakeven" {% if form_data.result == 'Breakeven' %}selected{% endif %}>Breakeven</option>
-                </select>
+                <input type="text" id="result" name="result" placeholder="e.g. Win, Loss, or Breakeven" value="{{ form_data.result or '' }}" required>
             </div>
         </div>
 
@@ -74,30 +65,15 @@
             </div>
             <div class="form-group">
                 <label for="session">Session</label>
-                <select id="session" name="session">
-                    <option value="">Select</option>
-                    <option value="Asian" {% if form_data.session == 'Asian' %}selected{% endif %}>Asian</option>
-                    <option value="London" {% if form_data.session == 'London' %}selected{% endif %}>London</option>
-                    <option value="New York" {% if form_data.session == 'New York' %}selected{% endif %}>New York</option>
-                </select>
+                <input type="text" id="session" name="session" placeholder="e.g. London" value="{{ form_data.session or '' }}">
             </div>
             <div class="form-group">
                 <label for="timeframe">Timeframe</label>
-                <select id="timeframe" name="timeframe">
-                    <option value="">Select</option>
-                    <option value="1m">1m</option><option value="5m">5m</option>
-                    <option value="15m">15m</option><option value="1H">1H</option>
-                    <option value="4H">4H</option><option value="1D">1D</option>
-                </select>
+                <input type="text" id="timeframe" name="timeframe" placeholder="e.g. 15m or 1H" value="{{ form_data.timeframe or '' }}">
             </div>
             <div class="form-group">
                 <label for="market_condition">Market Condition</label>
-                <select id="market_condition" name="market_condition">
-                    <option value="">Select</option>
-                    <option value="Trending">Trending</option>
-                    <option value="Ranging">Ranging</option>
-                    <option value="Volatile">Volatile</option>
-                </select>
+                <input type="text" id="market_condition" name="market_condition" placeholder="e.g. Trending" value="{{ form_data.market_condition or '' }}">
             </div>
         </div>
 

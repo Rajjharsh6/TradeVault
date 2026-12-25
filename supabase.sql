@@ -58,7 +58,7 @@ create table if not exists public.trades (
     user_id uuid not null references auth.users(id) on delete cascade,
     trade_date date not null,
     symbol text not null,
-    direction text not null check (direction in ('Long', 'Short')),
+    direction text not null,
     entry_price numeric not null,
     exit_price numeric,
     stop_loss numeric,
@@ -70,13 +70,17 @@ create table if not exists public.trades (
     session text,
     timeframe text,
     market_condition text,
-    result text check (result in ('Win', 'Loss', 'Breakeven')),
+    result text,
     notes text,
     mistakes text,
     emotions text,
     screenshot_url text,
     created_at timestamptz default now()
 );
+
+-- Allow manual entry for direction and result on existing databases.
+alter table public.trades drop constraint if exists trades_direction_check;
+alter table public.trades drop constraint if exists trades_result_check;
 
 alter table public.trades enable row level security;
 
