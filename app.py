@@ -801,6 +801,8 @@ def profile():
     try:
         profile_result = client.table("profiles").select("*").eq("id", user_id).execute()
         profile_data = profile_result.data[0] if profile_result.data else {}
+        if profile_data.get("full_name"):
+            session["user"]["full_name"] = profile_data["full_name"]
     except Exception:
         profile_data = {}
     try:
