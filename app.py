@@ -1,4 +1,6 @@
 import os
+import uuid
+from io import BytesIO
 from datetime import datetime, date
 from functools import wraps
 
@@ -9,12 +11,14 @@ from flask import (
 from dotenv import load_dotenv
 from supabase import create_client, Client
 from flask_wtf.csrf import CSRFProtect
+from PIL import Image, UnidentifiedImageError
 
 load_dotenv()
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 SECRET_KEY = os.environ.get("SECRET_KEY")
+SUPABASE_STORAGE_BUCKET = os.environ.get("SUPABASE_STORAGE_BUCKET", "trade-screenshots")
 if not SECRET_KEY:
     raise RuntimeError("SECRET_KEY must be set to a strong, random value in your environment")
 
@@ -36,6 +40,43 @@ def new_supabase_client() -> Client:
 # =========================================================
 # HELPERS
 # =========================================================
+
+def compress_and_upload_screenshot(upload):
+    if not upload or not upload.filename:
+        return None
+    raw = upload.read()
+    if not raw:
+        raise ValueError("The selected screenshot is empty.")
+    if len(raw) > 12 * 1024 * 1024:
+        raise ValueError("Screenshot must be 12 MB or smaller before compression.")
+    try:
+        image = Image.open(BytesIO(raw))
+        if image.format not in {"JPEG", "PNG", "WEBP"}:
+            raise ValueError("Upload a JPG, PNG or WEBP screenshot.")
+        image = image.convert("RGB")
+        image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+        output = BytesIO()
+        image.save(output, format="JPEG", quality=55, optimize=True, progressive=True)
+        compressed = output.getvalue()
+    except (UnidentifiedImageError, OSError):
+        raise ValueError("That image could not be read. Try a JPG or PNG screenshot.")
+    object_path = f"{session['user']['id']}/{uuid.uuid4().hex}.jpg"
+    get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).upload(
+        object_path, compressed,
+        {"content-type": "image/jpeg", "upsert": "false"}
+    )
+    return object_path
+
+
+def screenshot_display_url(stored_value):
+    if not stored_value:
+        return None
+    if stored_value.startswith("http://") or stored_value.startswith("https://"):
+        return stored_value
+    result = get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).create_signed_url(stored_value, 3600)
+    return result.get("signedURL") or result.get("signedUrl")
+
+
 
 def get_user_client() -> Client:
     """
@@ -418,7 +459,7 @@ def add_trade():
             "notes": to_text(request.form.get("notes")) or None,
             "mistakes": to_text(request.form.get("mistakes")) or None,
             "emotions": to_text(request.form.get("emotions")) or None,
-            "screenshot_url": to_text(request.form.get("screenshot_url")) or None,
+            "screenshot_url": None,
         }
 
         if (
@@ -432,12 +473,20 @@ def add_trade():
             flash("Trade date, symbol, direction, result, entry price, and profit/loss are required.", "error")
             return render_template("add_trade.html", form_data=request.form)
 
+        uploaded_path = None
         try:
+            uploaded_path = compress_and_upload_screenshot(request.files.get("screenshot"))
+            trade_data["screenshot_url"] = uploaded_path
             client = get_user_client()
             client.table("trades").insert(trade_data).execute()
-            flash("Trade saved successfully.", "success")
+            flash("Trade and compressed screenshot saved successfully.", "success")
             return redirect(url_for("dashboard"))
         except Exception as e:
+            if uploaded_path:
+                try:
+                    get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).remove([uploaded_path])
+                except Exception:
+                    pass
             flash(f"Could not save trade: {str(e)}", "error")
             return render_template("add_trade.html", form_data=request.form)
 
@@ -524,6 +573,10 @@ def view_trade(trade_id):
         return redirect(url_for("trades"))
     trade = result.data[0]
     trade["result"] = outcome_from_pnl(trade.get("profit_loss"))
+    try:
+        trade["screenshot_display_url"] = screenshot_display_url(trade.get("screenshot_url"))
+    except Exception:
+        trade["screenshot_display_url"] = None
     return render_template("view_trade.html", trade=trade)
 
 
@@ -553,13 +606,27 @@ def edit_trade(trade_id):
             "notes": request.form.get("notes"),
             "mistakes": request.form.get("mistakes"),
             "emotions": request.form.get("emotions"),
-            "screenshot_url": request.form.get("screenshot_url"),
+            "screenshot_url": None,
         }
+        uploaded_path = None
         try:
+            current = client.table("trades").select("screenshot_url").eq("id", trade_id).eq("user_id", user_id).execute()
+            if not current.data:
+                flash("Trade not found.", "error")
+                return redirect(url_for("trades"))
+            trade_data["screenshot_url"] = current.data[0].get("screenshot_url")
+            if request.files.get("screenshot") and request.files["screenshot"].filename:
+                uploaded_path = compress_and_upload_screenshot(request.files["screenshot"])
+                trade_data["screenshot_url"] = uploaded_path
             client.table("trades").update(trade_data).eq("id", trade_id).eq("user_id", user_id).execute()
             flash("Trade updated successfully.", "success")
-            return redirect(url_for("trades"))
+            return redirect(url_for("view_trade", trade_id=trade_id))
         except Exception as e:
+            if uploaded_path:
+                try:
+                    get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).remove([uploaded_path])
+                except Exception:
+                    pass
             flash(f"Could not update trade: {str(e)}", "error")
 
     result = client.table("trades").select("*").eq("id", trade_id).eq("user_id", user_id).execute()
@@ -710,25 +777,37 @@ def settings():
 # PROFILE
 # =========================================================
 
-@app.route("/profile")
+@app.route("/profile", methods=["GET", "POST"])
 @login_required
 def profile():
     user_id = session["user"]["id"]
     client = get_user_client()
-
+    if request.method == "POST":
+        full_name = to_text(request.form.get("full_name"))
+        if not full_name or len(full_name) > 60:
+            flash("Enter a profile name between 1 and 60 characters.", "error")
+            return redirect(url_for("profile"))
+        try:
+            existing = client.table("profiles").select("id").eq("id", user_id).execute()
+            if existing.data:
+                client.table("profiles").update({"full_name": full_name}).eq("id", user_id).execute()
+            else:
+                client.table("profiles").insert({"id": user_id, "email": session["user"].get("email"), "full_name": full_name}).execute()
+            session["user"]["full_name"] = full_name
+            flash("Profile name updated.", "success")
+        except Exception as e:
+            flash(f"Could not update profile: {str(e)}", "error")
+        return redirect(url_for("profile"))
     try:
         profile_result = client.table("profiles").select("*").eq("id", user_id).execute()
         profile_data = profile_result.data[0] if profile_result.data else {}
     except Exception:
         profile_data = {}
-
     try:
         all_trades = fetch_trades(user_id)
     except Exception:
         all_trades = []
-
     stats = compute_stats(all_trades)
-
     return render_template("profile.html", profile=profile_data, stats=stats)
 
 
