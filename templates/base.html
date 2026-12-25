@@ -46,9 +46,10 @@
             </a>
         </nav>
         <div class="sidebar-footer">
-            <a href="{{ url_for('logout') }}" class="nav-item logout-item">
-                <span class="nav-icon">&#8618;</span> Logout
-            </a>
+            <form method="POST" action="{{ url_for('logout') }}" class="logout-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="nav-item logout-item logout-button"><span class="nav-icon">&#8618;</span> Logout</button>
+            </form>
         </div>
     </aside>
 
