@@ -1,120 +1,119 @@
 {% extends "base.html" %}
-{% block title %}Dashboard - TradeVault{% endblock %}
-{% block page_title %}Dashboard{% endblock %}
+{% block title %}Overview — TradeVault{% endblock %}
+{% block page_title %}Overview{% endblock %}
 {% block content %}
+<section class="dash-welcome">
+  <div>
+    <div class="eyebrow"><span class="live-dot"></span> TRADING WORKSPACE</div>
+    <h2>Good to see you, {{ (user.email or 'Trader').split('@')[0] }}.</h2>
+    <p>Your performance, decisions and progress — all in one place.</p>
+  </div>
+  <a href="{{ url_for('add_trade') }}" class="btn btn-primary dash-add-btn"><span aria-hidden="true">＋</span> Log a trade</a>
+</section>
 
-<div class="stats-grid">
-    <div class="stat-card">
-        <span class="stat-label">Total Trades</span>
-        <span class="stat-value">{{ stats.total_trades }}</span>
-    </div>
-    <div class="stat-card">
-        <span class="stat-label">Winning Trades</span>
-        <span class="stat-value pnl-positive">{{ stats.wins }}</span>
-    </div>
-    <div class="stat-card">
-        <span class="stat-label">Losing Trades</span>
-        <span class="stat-value pnl-negative">{{ stats.losses }}</span>
-    </div>
-    <div class="stat-card">
-        <span class="stat-label">Win Rate</span>
-        <span class="stat-value">{{ stats.win_rate }}%</span>
-    </div>
-    <div class="stat-card">
-        <span class="stat-label">Net P&amp;L</span>
-        <span class="stat-value {{ 'pnl-positive' if stats.net_pnl >= 0 else 'pnl-negative' }}">{{ stats.net_pnl }}</span>
-    </div>
-    <div class="stat-card">
-        <span class="stat-label">Average Win</span>
-        <span class="stat-value pnl-positive">{{ stats.avg_win }}</span>
-    </div>
-    <div class="stat-card">
-        <span class="stat-label">Average Loss</span>
-        <span class="stat-value pnl-negative">{{ stats.avg_loss }}</span>
-    </div>
-    <div class="stat-card">
-        <span class="stat-label">Profit Factor</span>
-        <span class="stat-value">{{ stats.profit_factor }}</span>
-    </div>
-</div>
+<section class="overview-grid" aria-label="Trading performance overview">
+  <article class="overview-card overview-card-primary">
+    <div class="overview-card-top"><span class="stat-label">Net P&amp;L</span><span class="metric-icon">↗</span></div>
+    <div class="overview-value {{ 'pnl-positive' if stats.net_pnl >= 0 else 'pnl-negative' }}">{{ stats.net_pnl }}</div>
+    <div class="overview-foot"><span class="metric-dot {{ 'dot-green' if stats.net_pnl >= 0 else 'dot-red' }}"></span> Overall realised performance</div>
+  </article>
+  <article class="overview-card">
+    <div class="overview-card-top"><span class="stat-label">Win rate</span><span class="metric-icon">％</span></div>
+    <div class="overview-value">{{ stats.win_rate }}<small>%</small></div>
+    <div class="overview-foot">{{ stats.wins }} wins <span class="foot-separator">/</span> {{ stats.losses }} losses</div>
+  </article>
+  <article class="overview-card">
+    <div class="overview-card-top"><span class="stat-label">Total trades</span><span class="metric-icon">⌁</span></div>
+    <div class="overview-value">{{ stats.total_trades }}</div>
+    <div class="overview-foot">{{ stats.breakevens }} breakeven trades</div>
+  </article>
+  <article class="overview-card">
+    <div class="overview-card-top"><span class="stat-label">Profit factor</span><span class="metric-icon">◈</span></div>
+    <div class="overview-value">{{ stats.profit_factor }}</div>
+    <div class="overview-foot">Gross profit ÷ gross loss</div>
+  </article>
+</section>
 
-<div class="charts-grid">
-    <div class="chart-card">
-        <h3>Equity Curve</h3>
-        <canvas id="equityCurveChart"></canvas>
+<section class="dashboard-main-grid">
+  <article class="surface-card equity-panel">
+    <div class="section-heading">
+      <div><span class="eyebrow">PERFORMANCE</span><h3>Equity curve</h3><p>How your cumulative P&amp;L has evolved</p></div>
+      <span class="chart-tag">ALL TIME</span>
     </div>
-    <div class="chart-card">
-        <h3>P&amp;L by Day</h3>
-        <canvas id="pnlByDayChart"></canvas>
+    <div class="chart-area chart-area-large"><canvas id="equityCurveChart"></canvas></div>
+  </article>
+  <article class="surface-card breakdown-panel">
+    <div class="section-heading"><div><span class="eyebrow">TRADE QUALITY</span><h3>Win / loss mix</h3><p>Outcome distribution</p></div></div>
+    <div class="chart-area chart-area-donut"><canvas id="winLossChart"></canvas></div>
+    <div class="mini-stat-row">
+      <div><span class="legend-dot legend-win"></span><span>Wins</span><strong>{{ stats.wins }}</strong></div>
+      <div><span class="legend-dot legend-loss"></span><span>Losses</span><strong>{{ stats.losses }}</strong></div>
+      <div><span class="legend-dot legend-even"></span><span>Flat</span><strong>{{ stats.breakevens }}</strong></div>
     </div>
-    <div class="chart-card">
-        <h3>Win / Loss Distribution</h3>
-        <canvas id="winLossChart"></canvas>
-    </div>
-</div>
+  </article>
+</section>
 
-<div class="panel">
-    <div class="panel-header">
-        <h3>Recent Trades</h3>
-        <div class="panel-actions">
-            <a href="{{ url_for('add_trade') }}" class="btn btn-primary btn-sm">Add Trade</a>
-            <a href="{{ url_for('trades') }}" class="btn btn-secondary btn-sm">View All Trades</a>
-        </div>
+<section class="dashboard-lower-grid">
+  <article class="surface-card daily-panel">
+    <div class="section-heading"><div><span class="eyebrow">CONSISTENCY</span><h3>Daily P&amp;L</h3><p>Realised results by trading day</p></div></div>
+    <div class="chart-area chart-area-medium"><canvas id="pnlByDayChart"></canvas></div>
+  </article>
+  <article class="surface-card quick-stats-panel">
+    <div class="section-heading"><div><span class="eyebrow">TRADE METRICS</span><h3>At a glance</h3><p>Your key execution numbers</p></div></div>
+    <div class="quick-stat-list">
+      <div><span>Average winning trade</span><strong class="pnl-positive">{{ stats.avg_win }}</strong></div>
+      <div><span>Average losing trade</span><strong class="pnl-negative">{{ stats.avg_loss }}</strong></div>
+      <div><span>Best trade</span><strong class="pnl-positive">{{ stats.best_trade }}</strong></div>
+      <div><span>Worst trade</span><strong class="pnl-negative">{{ stats.worst_trade }}</strong></div>
+      <div><span>Best win streak</span><strong>{{ stats.max_win_streak }}</strong></div>
+      <div><span>Best loss streak</span><strong>{{ stats.max_loss_streak }}</strong></div>
     </div>
+  </article>
+</section>
 
-    {% if recent_trades %}
-    <div class="table-wrapper">
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>Date</th><th>Symbol</th><th>Direction</th><th>Entry</th><th>Exit</th>
-                    <th>SL</th><th>TP</th><th>Lot Size</th><th>P&amp;L</th><th>Result</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for t in recent_trades %}
-                <tr>
-                    <td>{{ t.trade_date }}</td>
-                    <td class="mono">{{ t.symbol }}</td>
-                    <td><span class="badge badge-{{ 'long' if t.direction == 'Long' else 'short' }}">{{ t.direction }}</span></td>
-                    <td class="mono">{{ t.entry_price }}</td>
-                    <td class="mono">{{ t.exit_price if t.exit_price is not none else '-' }}</td>
-                    <td class="mono">{{ t.stop_loss if t.stop_loss is not none else '-' }}</td>
-                    <td class="mono">{{ t.take_profit if t.take_profit is not none else '-' }}</td>
-                    <td class="mono">{{ t.lot_size if t.lot_size is not none else '-' }}</td>
-                    <td class="mono {{ 'pnl-positive' if (t.profit_loss or 0) >= 0 else 'pnl-negative' }}">{{ t.profit_loss }}</td>
-                    <td><span class="badge badge-{{ (t.result or '')|lower }}">{{ t.result }}</span></td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% else %}
-    <div class="empty-state">
-        <p>No trades yet. Start by adding your first trade.</p>
-        <a href="{{ url_for('add_trade') }}" class="btn btn-primary">Add Trade</a>
-    </div>
-    {% endif %}
-</div>
-
+<section class="surface-card recent-trades-panel">
+  <div class="section-heading recent-heading">
+    <div><span class="eyebrow">ACTIVITY</span><h3>Recent trades</h3><p>Your latest journal entries</p></div>
+    <div class="panel-actions"><a href="{{ url_for('trades') }}" class="btn btn-secondary btn-sm">View trade history <span aria-hidden="true">→</span></a></div>
+  </div>
+  {% if recent_trades %}
+  <div class="table-wrapper">
+    <table class="data-table modern-table">
+      <thead><tr><th>Date</th><th>Market</th><th>Direction</th><th>Entry</th><th>Exit</th><th>Size</th><th>Net P&amp;L</th><th>Outcome</th></tr></thead>
+      <tbody>
+      {% for t in recent_trades %}
+      <tr>
+        <td class="trade-date-cell">{{ t.trade_date }}</td>
+        <td><strong class="mono market-symbol">{{ t.symbol }}</strong></td>
+        <td><span class="badge badge-{{ 'long' if t.direction == 'Long' else 'short' }}">{{ t.direction }}</span></td>
+        <td class="mono">{{ t.entry_price }}</td>
+        <td class="mono">{{ t.exit_price if t.exit_price is not none else '—' }}</td>
+        <td class="mono">{{ t.lot_size if t.lot_size is not none else '—' }}</td>
+        <td class="mono {{ 'pnl-positive' if (t.profit_loss or 0) >= 0 else 'pnl-negative' }}">{{ t.profit_loss }}</td>
+        <td><span class="badge badge-{{ (t.result or '')|lower }}">{{ t.result }}</span></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="dashboard-empty"><div class="empty-icon">⌁</div><h4>Your journal starts here</h4><p>Log your first trade to start building a clear picture of your performance.</p><a href="{{ url_for('add_trade') }}" class="btn btn-primary">Add your first trade</a></div>
+  {% endif %}
+</section>
 {% endblock %}
 
 {% block scripts %}
 <script>
 window.DASHBOARD_DATA = {
-    equityLabels: {{ equity_labels|tojson }},
-    equityValues: {{ equity_values|tojson }},
-    pnlByDayLabels: {{ pnl_by_day.keys()|list|tojson }},
-    pnlByDayValues: {{ pnl_by_day.values()|list|tojson }},
-    winLossLabels: {{ wins_losses.keys()|list|tojson }},
-    winLossValues: {{ wins_losses.values()|list|tojson }}
+  equityLabels: {{ equity_labels|tojson }},
+  equityValues: {{ equity_values|tojson }},
+  pnlByDayLabels: {{ pnl_by_day.keys()|list|tojson }},
+  pnlByDayValues: {{ pnl_by_day.values()|list|tojson }},
+  winLossLabels: {{ wins_losses.keys()|list|tojson }},
+  winLossValues: {{ wins_losses.values()|list|tojson }}
 };
-</script>
-<script>
 document.addEventListener("DOMContentLoaded", function () {
-    if (window.TradeVaultCharts) {
-        window.TradeVaultCharts.renderDashboardCharts(window.DASHBOARD_DATA);
-    }
+  if (window.TradeVaultCharts) window.TradeVaultCharts.renderDashboardCharts(window.DASHBOARD_DATA);
 });
 </script>
 {% endblock %}
