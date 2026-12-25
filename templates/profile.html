@@ -1,31 +1,29 @@
 {% extends "base.html" %}
-{% block title %}Profile - TradeVault{% endblock %}
-{% block page_title %}Profile{% endblock %}
+{% block title %}Profile — TradeVault{% endblock %}
+{% block page_title %}My Profile{% endblock %}
 {% block content %}
-
-<div class="panel">
-    <div class="profile-header">
-        <span class="user-avatar user-avatar-lg">{{ (user.email or "U")[0]|upper if user else "U" }}</span>
-        <div>
-            <h2>{{ user.email if user else "" }}</h2>
-            <p class="muted">Member since {{ profile.created_at[:10] if profile.created_at else "-" }}</p>
-        </div>
-    </div>
-
-    <div class="stats-grid">
-        <div class="stat-card">
-            <span class="stat-label">Total Trades</span>
-            <span class="stat-value">{{ stats.total_trades }}</span>
-        </div>
-        <div class="stat-card">
-            <span class="stat-label">Total P&amp;L</span>
-            <span class="stat-value {{ 'pnl-positive' if stats.net_pnl >= 0 else 'pnl-negative' }}">{{ stats.net_pnl }}</span>
-        </div>
-        <div class="stat-card">
-            <span class="stat-label">Win Rate</span>
-            <span class="stat-value">{{ stats.win_rate }}%</span>
-        </div>
-    </div>
-</div>
-
+<section class="profile-page-grid">
+  <article class="surface-card profile-identity-card">
+    <div class="profile-monogram">{{ (profile.full_name or user.email or 'T')[0]|upper }}</div>
+    <span class="eyebrow">TRADER PROFILE</span>
+    <h2>{{ profile.full_name or 'Name not set' }}</h2>
+    <p class="profile-email">{{ user.email }}</p>
+    <div class="profile-member-since">Member since {{ profile.created_at[:10] if profile.created_at else '—' }}</div>
+  </article>
+  <article class="surface-card profile-edit-card">
+    <div class="section-heading"><div><span class="eyebrow">PERSONAL DETAILS</span><h3>Edit profile</h3><p>Update the name displayed in your TradeVault workspace.</p></div></div>
+    <form method="POST" action="{{ url_for('profile') }}" class="profile-edit-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group"><label for="full_name">Display name</label><input type="text" id="full_name" name="full_name" maxlength="60" value="{{ profile.full_name or user.full_name or '' }}" placeholder="Your name" required></div>
+      <div class="form-group"><label>Email address</label><input type="email" value="{{ user.email }}" disabled><small>Email changes are not available in this profile editor.</small></div>
+      <button type="submit" class="btn btn-primary">Save profile</button>
+    </form>
+  </article>
+</section>
+<section class="overview-grid profile-stats-grid">
+  <article class="overview-card"><span class="stat-label">Total trades</span><div class="overview-value">{{ stats.total_trades }}</div><div class="overview-foot">Journal entries</div></article>
+  <article class="overview-card"><span class="stat-label">Net P&amp;L</span><div class="overview-value {{ 'pnl-positive' if stats.net_pnl >= 0 else 'pnl-negative' }}">{{ stats.net_pnl }}</div><div class="overview-foot">Realised performance</div></article>
+  <article class="overview-card"><span class="stat-label">Win rate</span><div class="overview-value">{{ stats.win_rate }}<small>%</small></div><div class="overview-foot">Decided trades</div></article>
+  <article class="overview-card"><span class="stat-label">Profit factor</span><div class="overview-value">{{ stats.profit_factor }}</div><div class="overview-foot">Gross profit / loss</div></article>
+</section>
 {% endblock %}

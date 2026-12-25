@@ -36,11 +36,13 @@
         <p>{{ trade.mistakes or 'No mistakes logged.' }}</p>
     </div>
 
-    {% if trade.screenshot_url %}
-    <div class="detail-screenshot">
-        <h4>Screenshot</h4>
-        <a href="{{ trade.screenshot_url }}" target="_blank" rel="noopener noreferrer">{{ trade.screenshot_url }}</a>
+    {% if trade.screenshot_display_url %}
+    <div class="detail-screenshot screenshot-display">
+        <h4>Trade Screenshot</h4>
+        <a href="{{ trade.screenshot_display_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ trade.screenshot_display_url }}" alt="Trade chart screenshot"></a>
     </div>
+    {% elif trade.screenshot_url %}
+    <div class="detail-screenshot"><h4>Screenshot</h4><p>Stored screenshot could not be loaded. Check the Storage bucket configuration.</p></div>
     {% endif %}
 </div>
 
