@@ -105,4 +105,19 @@
     </form>
 </div>
 
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const pnl = document.getElementById('profit_loss');
+  const result = document.getElementById('result');
+  if (!pnl || !result) return;
+  function syncResult() {
+    const value = Number(pnl.value || 0);
+    result.value = value > 0 ? 'Win' : value < 0 ? 'Loss' : 'Breakeven';
+  }
+  pnl.addEventListener('input', syncResult);
+  syncResult();
+});
+</script>
+{% endblock %}
 {% endblock %}
