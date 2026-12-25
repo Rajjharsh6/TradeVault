@@ -640,3 +640,43 @@ textarea { resize: vertical; min-height: 60px; }
     .content { padding: 18px; }
     .topbar { padding: 14px 16px; }
 }
+
+
+/* Refined futuristic terminal theme */
+:root {
+  --bg-primary: #070b13;
+  --bg-secondary: rgba(11, 17, 29, .94);
+  --bg-card: rgba(16, 25, 42, .88);
+  --bg-card-hover: rgba(22, 34, 56, .96);
+  --border-color: rgba(139, 166, 205, .13);
+  --border-color-strong: rgba(139, 166, 205, .24);
+  --accent-blue: #65a7ff;
+  --accent-blue-hover: #438cf0;
+  --accent-green: #35d6a0;
+  --accent-red: #ff657a;
+  --accent-amber: #ffc66d;
+  --shadow-card: 0 18px 48px rgba(0, 0, 0, .28);
+}
+body {
+  background-color: var(--bg-primary);
+  background-image:
+    radial-gradient(ellipse at 12% -8%, rgba(42, 119, 232, .20), transparent 42%),
+    radial-gradient(ellipse at 92% 12%, rgba(22, 190, 163, .10), transparent 36%),
+    linear-gradient(135deg, #070b13 0%, #0a1220 52%, #080d17 100%);
+  background-attachment: fixed;
+}
+.sidebar { background: rgba(8, 14, 25, .94); backdrop-filter: blur(18px); }
+.topbar { background: rgba(8, 14, 25, .76); backdrop-filter: blur(18px); }
+.panel, .stat-card, .auth-card { border-color: var(--border-color-strong); box-shadow: var(--shadow-card); backdrop-filter: blur(12px); }
+.panel { background: linear-gradient(145deg, rgba(18, 29, 48, .94), rgba(12, 19, 32, .94)); }
+.stat-card { background: linear-gradient(145deg, rgba(19, 33, 54, .96), rgba(12, 20, 34, .96)); }
+.brand-mark, .user-avatar { background: linear-gradient(135deg, #4e9bff, #27c5b2); box-shadow: 0 0 24px rgba(78, 155, 255, .22); }
+.nav-item.active { background: linear-gradient(90deg, rgba(70, 139, 244, .20), rgba(70, 139, 244, .06)); border-color: rgba(101, 167, 255, .32); }
+input, select, textarea { background: rgba(5, 10, 19, .72); border-color: rgba(139, 166, 205, .20); }
+input:focus, select:focus, textarea:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 3px rgba(101, 167, 255, .12); }
+.btn-primary { background: linear-gradient(135deg, #438cf0, #3478d8); box-shadow: 0 8px 22px rgba(52, 120, 216, .22); }
+.btn-primary:hover { background: linear-gradient(135deg, #5ba0ff, #438cf0); }
+.logout-form { margin: 0; }
+.logout-button { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; font: inherit; }
+.pagination { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 18px; color: var(--text-secondary); font-size: 13px; }
+@media (max-width: 640px) { .pagination { flex-wrap: wrap; } }

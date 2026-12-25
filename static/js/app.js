@@ -261,13 +261,30 @@ window.TradeVaultCalendar = {
 
         dayData.trades.forEach(function (t) {
             var row = document.createElement("tr");
-            row.innerHTML =
-                "<td class='mono'>" + (t.symbol || "") + "</td>" +
-                "<td><span class='badge badge-" + (t.direction === "Long" ? "long" : "short") + "'>" + (t.direction || "") + "</span></td>" +
-                "<td class='mono'>" + (t.entry_price != null ? t.entry_price : "-") + "</td>" +
-                "<td class='mono'>" + (t.exit_price != null ? t.exit_price : "-") + "</td>" +
-                "<td class='mono " + ((t.profit_loss || 0) >= 0 ? "pnl-positive" : "pnl-negative") + "'>" + (t.profit_loss != null ? t.profit_loss : "-") + "</td>" +
-                "<td><span class='badge badge-" + ((t.result || "").toLowerCase()) + "'>" + (t.result || "") + "</span></td>";
+            function addCell(value, className) {
+                var cell = document.createElement("td");
+                if (className) cell.className = className;
+                cell.textContent = value == null || value === "" ? "-" : String(value);
+                row.appendChild(cell);
+                return cell;
+            }
+            addCell(t.symbol, "mono");
+            var directionCell = document.createElement("td");
+            var directionBadge = document.createElement("span");
+            directionBadge.className = "badge " + (t.direction === "Long" ? "badge-long" : "badge-short");
+            directionBadge.textContent = t.direction || "";
+            directionCell.appendChild(directionBadge);
+            row.appendChild(directionCell);
+            addCell(t.entry_price, "mono");
+            addCell(t.exit_price, "mono");
+            addCell(t.profit_loss, "mono " + ((Number(t.profit_loss) || 0) >= 0 ? "pnl-positive" : "pnl-negative"));
+            var resultCell = document.createElement("td");
+            var resultBadge = document.createElement("span");
+            var result = String(t.result || "").toLowerCase();
+            resultBadge.className = "badge " + (result === "win" ? "badge-win" : result === "loss" ? "badge-loss" : "badge-breakeven");
+            resultBadge.textContent = t.result || "";
+            resultCell.appendChild(resultBadge);
+            row.appendChild(resultCell);
             tbody.appendChild(row);
         });
 

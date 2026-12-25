@@ -6,6 +6,7 @@
 <div class="panel">
     <div class="form-section-title">Change Password</div>
     <form method="POST" action="{{ url_for('security') }}" class="trade-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-grid form-grid-1">
             <div class="form-group">
                 <label for="new_password">New Password</label>
