@@ -522,7 +522,9 @@ def view_trade(trade_id):
     if not result.data:
         flash("Trade not found.", "error")
         return redirect(url_for("trades"))
-    return render_template("view_trade.html", trade=result.data[0])
+    trade = result.data[0]
+    trade["result"] = outcome_from_pnl(trade.get("profit_loss"))
+    return render_template("view_trade.html", trade=trade)
 
 
 @app.route("/trade/<trade_id>/edit", methods=["GET", "POST"])
@@ -565,7 +567,9 @@ def edit_trade(trade_id):
         flash("Trade not found.", "error")
         return redirect(url_for("trades"))
 
-    return render_template("edit_trade.html", trade=result.data[0])
+    trade = result.data[0]
+    trade["result"] = outcome_from_pnl(trade.get("profit_loss"))
+    return render_template("edit_trade.html", trade=trade)
 
 
 @app.route("/trade/<trade_id>/delete", methods=["POST"])
