@@ -5,7 +5,7 @@
 <section class="dash-welcome">
   <div>
     <div class="eyebrow"><span class="live-dot"></span> TRADING WORKSPACE</div>
-    <h2>Good to see you, {{ (user.email or 'Trader').split('@')[0] }}.</h2>
+    <h2>Good to see you, {{ user.full_name or (user.email or 'Trader').split('@')[0] }}.</h2>
     <p>Your performance, decisions and progress — all in one place.</p>
   </div>
   <a href="{{ url_for('add_trade') }}" class="btn btn-primary dash-add-btn"><span aria-hidden="true">＋</span> Log a trade</a>
