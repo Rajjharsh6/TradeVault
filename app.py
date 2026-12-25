@@ -362,24 +362,42 @@ def reset_password():
     if request.method == "POST":
         access_token = request.form.get("access_token", "").strip()
         refresh_token = request.form.get("refresh_token", "").strip()
+        auth_code = request.form.get("code", "").strip()
         password = request.form.get("password", "")
         confirm = request.form.get("confirm_password", "")
+
         if len(password) < 8:
             flash("Password must be at least 8 characters long.", "error")
             return render_template("reset_password.html")
         if password != confirm:
             flash("Passwords do not match.", "error")
             return render_template("reset_password.html")
+
         try:
-            if not access_token or not refresh_token:
-                raise ValueError("The reset link is missing or expired. Request a new one.")
             auth_client = new_supabase_client()
-            auth_client.auth.set_session(access_token, refresh_token)
+
+            # Supabase may return either PKCE (?code=...) or implicit-flow
+            # tokens (#access_token=...&refresh_token=...).
+            if auth_code:
+                auth_response = auth_client.auth.exchange_code_for_session(auth_code)
+                reset_session = getattr(auth_response, "session", None)
+                if not reset_session:
+                    raise ValueError("Supabase did not return a valid recovery session. Request a new link.")
+                auth_client.auth.set_session(
+                    reset_session.access_token,
+                    reset_session.refresh_token
+                )
+            elif access_token and refresh_token:
+                auth_client.auth.set_session(access_token, refresh_token)
+            else:
+                raise ValueError("The reset link is missing or expired. Request a new one.")
+
             auth_client.auth.update_user({"password": password})
-            flash("Password updated. Please log in with your new password.", "success")
+            flash("Password updated successfully. Please log in with your new password.", "success")
             return redirect(url_for("login"))
         except Exception as exc:
-            flash(f"Could not reset password: {str(exc)}", "error")
+            app.logger.warning("TradeVault password reset failed: %s", exc)
+            flash("Could not reset password. The link may have expired or already been used. Request a new reset link and try again.", "error")
     return render_template("reset_password.html")
 
 
