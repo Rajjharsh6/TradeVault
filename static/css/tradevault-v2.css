@@ -65,3 +65,18 @@
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
 }
+
+/* Action-driven motion: card press, button feedback and full-screen rolling navigation. */
+.tv-transition-overlay{position:fixed;inset:0;z-index:99999;pointer-events:none;opacity:0;visibility:hidden;background:radial-gradient(ellipse at 76% 22%,rgba(232,207,151,.26),transparent 38%),linear-gradient(125deg,#090d0b 0%,#18231a 42%,#b08b50 100%);transform:perspective(1200px) rotateX(78deg) scale(1.25);transform-origin:center bottom}
+.tv-transition-overlay.tv-roll-out{visibility:visible;animation:tv-screen-roll .62s cubic-bezier(.76,0,.22,1) forwards}
+.tv-transition-overlay.tv-action-flash{visibility:visible;animation:tv-action-ripple .44s cubic-bezier(.2,.75,.2,1) forwards}
+body.tv-page-leaving .app-shell,body.tv-page-leaving #tradevault-root{transform:perspective(1500px) scale(.94) rotateX(-5deg);filter:blur(2px) brightness(.72);transition:transform .56s cubic-bezier(.7,0,.2,1),filter .56s ease}
+.tv-tap-press{animation:tv-card-zoom-tap .48s cubic-bezier(.2,.8,.2,1);transform-origin:center}
+button.tv-tap-press,.btn.tv-tap-press,.tv-btn.tv-tap-press{animation-name:tv-button-press}
+.nav-item.tv-tap-press{animation-name:tv-nav-press}
+@keyframes tv-screen-roll{0%{opacity:0;transform:perspective(1200px) rotateX(78deg) scale(1.25)}16%{opacity:1}100%{opacity:1;transform:perspective(1200px) rotateX(0) scale(1)}}
+@keyframes tv-action-ripple{0%{opacity:0;transform:scale(.72)}35%{opacity:.82}100%{opacity:0;transform:scale(1.18)}}
+@keyframes tv-card-zoom-tap{0%{transform:scale(1)}38%{transform:scale(.94) rotateX(3deg)}72%{transform:scale(1.025)}100%{transform:scale(1)}}
+@keyframes tv-button-press{0%{transform:scale(1)}45%{transform:scale(.93);filter:brightness(1.18)}100%{transform:scale(1)}}
+@keyframes tv-nav-press{0%{transform:translateX(0) scale(1)}45%{transform:translateX(3px) scale(.96)}100%{transform:translateX(0) scale(1)}}
+@media(prefers-reduced-motion:reduce){.tv-transition-overlay{display:none!important}body.tv-page-leaving .app-shell,body.tv-page-leaving #tradevault-root{transform:none!important;filter:none!important}}
