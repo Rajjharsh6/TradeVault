@@ -11,12 +11,61 @@ function Landing(){return h("div",{className:"tv-site"},h("nav",{className:"tv-n
 function AuthPage({page}){const[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[error,setError]=useState(""),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[confirm,setConfirm]=useState(""),[resetReady,setResetReady]=useState(false);
 const show=(msg)=>{setNotice(msg);setError("")},fail=(msg)=>{setError(msg);setNotice("")};
 async function bridge(session){const res=await fetch("/auth/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({access_token:session.access_token,refresh_token:session.refresh_token})});const data=await res.json();if(!res.ok)throw new Error(data.error||"Could not start your session.");window.location.assign(data.redirect||"/dashboard")}
-useEffect(()=>{if(!supabase){fail("Supabase public configuration is missing. Add SUPABASE_ANON_KEY to your Render environment.");return}if(page==="reset"){supabase.auth.getSession().then(({data,error})=>{if(error)fail("This reset link is invalid or expired. Request a new one.");else if(data.session){setResetReady(true);show("Secure reset link verified. Choose a new password.")}else fail("Reset link not found or expired. Request a fresh link.")})}if(page==="callback"){supabase.auth.getSession().then(async({data,error})=>{if(error||!data.session){fail("Email confirmation could not be completed. Open the latest confirmation email again.");return}try{await bridge(data.session)}catch(e){fail(e.message)}})}},[page]);
+useEffect(()=>{
+ if(!supabase){fail("Supabase public configuration is missing. Add SUPABASE_ANON_KEY to your Render environment.");return}
+ let active=true;
+ const authListener=supabase.auth.onAuthStateChange((event,session)=>{
+  if(!active||page!=="reset")return;
+  if((event==="PASSWORD_RECOVERY"||event==="SIGNED_IN")&&session){setResetReady(true);show("Secure reset link verified. Choose a new password.");}
+ });
+ async function prepareReset(){
+  const query=new URLSearchParams(window.location.search);
+  const hash=new URLSearchParams(window.location.hash.replace(/^#/,""));
+  const code=query.get("code");
+  const accessToken=hash.get("access_token")||query.get("access_token");
+  const refreshToken=hash.get("refresh_token")||query.get("refresh_token");
+  const linkError=(query.get("error_description")||hash.get("error_description")||query.get("error")||hash.get("error")||"").replace(/\+/g," ");
+  if(linkError){fail(linkError||"This reset link is invalid or expired. Request a new one.");return}
+  try{
+   if(code){const{error}=await supabase.auth.exchangeCodeForSession(code);if(error)throw error}
+   else if(accessToken&&refreshToken){const{error}=await supabase.auth.setSession({access_token:accessToken,refresh_token:refreshToken});if(error)throw error}
+   const{data,error}=await supabase.auth.getSession();
+   if(error)throw error;
+   if(data.session){
+    setResetReady(true);
+    show("Secure reset link verified. Choose a new password.");
+    history.replaceState(null,"",window.location.pathname);
+   }else{
+    fail("Reset link not found or expired. Request a fresh link.");
+   }
+  }catch(e){fail(e.message||"This reset link is invalid or expired. Request a new one.");}
+ }
+ if(page==="reset")prepareReset();
+ if(page==="callback"){supabase.auth.getSession().then(async({data,error})=>{if(error||!data.session){fail("Email confirmation could not be completed. Open the latest confirmation email again.");return}try{await bridge(data.session)}catch(e){fail(e.message)}})}
+ return()=>{active=false;if(authListener&&authListener.data&&authListener.data.subscription)authListener.data.subscription.unsubscribe()};
+},[page]);
 async function submit(e){e.preventDefault();setBusy(true);setError("");setNotice("");try{if(!supabase)throw new Error("Supabase is not configured on this deployment.");
 if(page==="login"){const{data,error}=await supabase.auth.signInWithPassword({email,password});if(error)throw error;if(!data.session)throw new Error("Sign in did not return a session.");await bridge(data.session)}
 else if(page==="register"){if(password.length<8)throw new Error("Use at least 8 characters for your password.");if(password!==confirm)throw new Error("Your passwords do not match.");const{data,error}=await supabase.auth.signUp({email,password,options:{emailRedirectTo:window.location.origin+"/auth/callback"}});if(error)throw error;if(data.session){await bridge(data.session)}else show("Account created. Check your inbox and click the confirmation link before signing in.")}
-else if(page==="forgot"){const{error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+"/reset-password"});if(error)throw error;show("If an account exists for this email, a password reset link has been sent. Check your inbox and spam folder.")}
-else if(page==="reset"){if(!resetReady)throw new Error("Verify a valid reset link before changing your password.");if(password.length<8)throw new Error("Use at least 8 characters for your password.");if(password!==confirm)throw new Error("Your passwords do not match.");const{data,error}=await supabase.auth.updateUser({password});if(error)throw error;await supabase.auth.signOut();show("Password updated successfully. You can now sign in with your new password.")}}
+else if(page==="forgot"){
+ if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new Error("Enter a valid email address.");
+ const{error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:window.location.origin+"/reset-password"});
+ if(error)throw error;
+ show("Password reset email sent. Check your inbox and spam folder.");
+ setEmail("");
+}
+else if(page==="reset"){
+ if(!resetReady)throw new Error("Verify a valid reset link before changing your password.");
+ if(password.length<8)throw new Error("Use at least 8 characters for your password.");
+ if(password!==confirm)throw new Error("Your passwords do not match.");
+ const{error}=await supabase.auth.updateUser({password});
+ if(error)throw error;
+ await supabase.auth.signOut();
+ setPassword("");
+ setConfirm("");
+ setResetReady(false);
+ show("Password updated successfully. You can now sign in with your new password.");
+}}
 catch(e){fail(e.message||"Something went wrong. Please try again.")}finally{setBusy(false)}}
 const titles={login:["Welcome back","Sign in to continue to your trading journal."],register:["Create your account","Start building a clearer record of your trading."],forgot:["Reset your password","We'll send a secure link to your registered email."],reset:["Choose a new password","Create a new password for your TradeVault account."],callback:["Confirming your email","Please wait while we securely verify your account."]};
 const title=titles[page]||titles.login;
