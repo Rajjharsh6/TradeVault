@@ -869,7 +869,7 @@ body::before {
   opacity: .24;
   background: conic-gradient(from 90deg at 50% 50%, transparent 0deg, rgba(196,160,91,.13) 70deg, transparent 145deg, rgba(93,130,93,.10) 230deg, transparent 310deg);
   filter: blur(90px);
-  animation: tv-ambient-drift 32s linear infinite;
+  animation: none;
 }
 .app-shell { position: relative; }
 .sidebar {
