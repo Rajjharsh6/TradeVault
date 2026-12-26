@@ -261,11 +261,15 @@ def fetch_trades(user_id):
 def index():
     if session.get("user"):
         return redirect(url_for("dashboard"))
-    return redirect(url_for("login"))
+    return render_template("marketing.html")
 
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    if request.method == "GET":
+        if session.get("user"):
+            return redirect(url_for("dashboard"))
+        return render_template("react_auth.html", auth_page="login")
     if session.get("user"):
         return redirect(url_for("dashboard"))
 
@@ -301,6 +305,10 @@ def login():
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
+    if request.method == "GET":
+        if session.get("user"):
+            return redirect(url_for("dashboard"))
+        return render_template("react_auth.html", auth_page="register")
     if session.get("user"):
         return redirect(url_for("dashboard"))
 
@@ -340,6 +348,8 @@ def register():
 
 @app.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
+    if request.method == "GET":
+        return render_template("react_auth.html", auth_page="forgot")
     if request.method == "POST":
         email = request.form.get("email", "").strip()
         if not email:
@@ -359,6 +369,8 @@ def forgot_password():
 
 @app.route("/reset-password", methods=["GET", "POST"])
 def reset_password():
+    if request.method == "GET":
+        return render_template("react_auth.html", auth_page="reset")
     if request.method == "POST":
         access_token = request.form.get("access_token", "").strip()
         refresh_token = request.form.get("refresh_token", "").strip()
