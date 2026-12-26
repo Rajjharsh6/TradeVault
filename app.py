@@ -30,6 +30,9 @@ if not SUPABASE_URL or not SUPABASE_KEY:
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true")
+# Only the Supabase anon/publishable key is exposed to the browser React client.
+app.config["SUPABASE_URL_PUBLIC"] = SUPABASE_URL
+app.config["SUPABASE_ANON_KEY_PUBLIC"] = os.environ.get("SUPABASE_ANON_KEY", "")
 csrf = CSRFProtect(app)
 
 def new_supabase_client() -> Client:
@@ -261,11 +264,15 @@ def fetch_trades(user_id):
 def index():
     if session.get("user"):
         return redirect(url_for("dashboard"))
-    return redirect(url_for("login"))
+    return render_template("marketing.html")
 
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    if request.method == "GET":
+        if session.get("user"):
+            return redirect(url_for("dashboard"))
+        return render_template("react_auth.html", auth_page="login")
     if session.get("user"):
         return redirect(url_for("dashboard"))
 
@@ -301,6 +308,10 @@ def login():
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
+    if request.method == "GET":
+        if session.get("user"):
+            return redirect(url_for("dashboard"))
+        return render_template("react_auth.html", auth_page="register")
     if session.get("user"):
         return redirect(url_for("dashboard"))
 
@@ -340,6 +351,8 @@ def register():
 
 @app.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
+    if request.method == "GET":
+        return render_template("react_auth.html", auth_page="forgot")
     if request.method == "POST":
         email = request.form.get("email", "").strip()
         if not email:
@@ -359,6 +372,8 @@ def forgot_password():
 
 @app.route("/reset-password", methods=["GET", "POST"])
 def reset_password():
+    if request.method == "GET":
+        return render_template("react_auth.html", auth_page="reset")
     if request.method == "POST":
         access_token = request.form.get("access_token", "").strip()
         refresh_token = request.form.get("refresh_token", "").strip()
@@ -413,6 +428,37 @@ def logout():
     session.clear()
     flash("You have been logged out.", "success")
     return redirect(url_for("login"))
+
+
+@app.route("/auth/callback")
+def auth_callback():
+    return render_template("react_auth.html", auth_page="callback")
+
+
+@app.route("/auth/session", methods=["POST"])
+@csrf.exempt
+def create_web_session():
+    """Bridge a verified Supabase JS session into the existing Flask session."""
+    payload = request.get_json(silent=True) or {}
+    access_token = (payload.get("access_token") or "").strip()
+    refresh_token = (payload.get("refresh_token") or "").strip()
+    if not access_token or not refresh_token:
+        return jsonify({"ok": False, "error": "A valid Supabase session is required."}), 400
+    try:
+        auth_client = new_supabase_client()
+        verified = auth_client.auth.get_user(access_token)
+        auth_user = getattr(verified, "user", None)
+        if not auth_user:
+            return jsonify({"ok": False, "error": "Supabase could not verify this session."}), 401
+        auth_client.auth.set_session(access_token, refresh_token)
+        session.clear()
+        session["user"] = {"id": auth_user.id, "email": auth_user.email}
+        session["access_token"] = access_token
+        session["refresh_token"] = refresh_token
+        return jsonify({"ok": True, "redirect": url_for("dashboard")})
+    except Exception:
+        app.logger.exception("Could not establish TradeVault web session")
+        return jsonify({"ok": False, "error": "Could not establish your session. Please sign in again."}), 401
 
 
 # =========================================================
