@@ -132,3 +132,7 @@ input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(199,166,106,.1
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
   body::before,body::after{display:none!important}
 }
+
+/* Keep the ambient layers visible behind every standalone and authenticated root. */
+body::before,body::after{z-index:0}
+#tradevault-root,.flash-container{position:relative;z-index:1}
