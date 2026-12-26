@@ -29,7 +29,15 @@ For local development, also add the matching localhost callback and reset URLs y
 
 ## Email templates
 
-Keep Supabase's confirmation and password-recovery email templates enabled. The browser client uses the PKCE flow, so links should return to the redirect URLs above with the authorization code intact. Do not manually replace the confirmation URL with a raw access-token URL.
+Keep Supabase's password-recovery email template enabled. Its button/link must use Supabase's generated confirmation URL, for example:
+
+```html
+<a href="{{ .ConfirmationURL }}">Reset password</a>
+```
+
+Do not replace it with `{{ .SiteURL }}`, a hard-coded URL, or a manually assembled token URL. The app requests `/reset-password` as the redirect target; Supabase then validates the recovery link and redirects back with the session information. The redirect URL must be in Authentication → URL Configuration → Redirect URLs, and must exactly match the deployed scheme, host, and path.
+
+The browser Supabase client is configured to process the returned PKCE code or recovery tokens on initialization. Do not exchange the same recovery code a second time in application code.
 
 For reliable production delivery, configure a verified SMTP provider in Supabase Auth → SMTP Settings and check the sender domain/DNS records.
 
