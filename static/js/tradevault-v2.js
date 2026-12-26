@@ -21,11 +21,18 @@ useEffect(()=>{
  async function prepareReset(){
   const query=new URLSearchParams(window.location.search);
   const hash=new URLSearchParams(window.location.hash.replace(/^#/,""));
+  const tokenHash=query.get("token_hash");
+  const tokenType=query.get("type");
   const linkError=(query.get("error_description")||hash.get("error_description")||query.get("error")||hash.get("error")||"").replace(/\+/g," ");
   if(linkError){fail(linkError||"This reset link is invalid or expired. Request a new one.");return}
   try{
-   // Supabase Auth processes PKCE codes and recovery tokens from the URL during
-   // client initialization because detectSessionInUrl is enabled above.
+   if(tokenHash){
+    if(tokenType!=="recovery")throw new Error("This is not a password recovery link. Request a new one.");
+    const{error}=await supabase.auth.verifyOtp({token_hash:tokenHash,type:"recovery"});
+    if(error)throw error;
+   }
+   // Supabase Auth processes PKCE codes and implicit recovery tokens from the
+   // URL during initialization. Token-hash links are verified above.
    const{data,error}=await supabase.auth.getSession();
    if(error)throw error;
    if(!active)return;

@@ -27,17 +27,17 @@ In Supabase Dashboard → Authentication → URL Configuration:
 
 For local development, also add the matching localhost callback and reset URLs you actually use.
 
-## Email templates
+## Password recovery email template
 
-Keep Supabase's password-recovery email template enabled. Its button/link must use Supabase's generated confirmation URL, for example:
+To let a recovery link work when opened in a different browser or device from the one that requested it, update Supabase Dashboard → Authentication → Email Templates → Reset Password. Use the one-time token hash in the link:
 
 ```html
-<a href="{{ .ConfirmationURL }}">Reset password</a>
+<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=recovery">Reset password</a>
 ```
 
-Do not replace it with `{{ .SiteURL }}`, a hard-coded URL, or a manually assembled token URL. The app requests `/reset-password` as the redirect target; Supabase then validates the recovery link and redirects back with the session information. The redirect URL must be in Authentication → URL Configuration → Redirect URLs, and must exactly match the deployed scheme, host, and path.
+The app passes `/reset-password` as `RedirectTo`. Keep the exact production URL in Authentication → URL Configuration → Redirect URLs. The reset page verifies `token_hash` with `verifyOtp`; this does not depend on the PKCE verifier stored in the requesting browser. Keep the token hash link single-use and do not log or share it.
 
-The browser Supabase client is configured to process the returned PKCE code or recovery tokens on initialization. Do not exchange the same recovery code a second time in application code.
+The browser client also accepts existing PKCE and implicit-flow recovery links for compatibility. Supabase Auth processes those URL credentials during client initialization; application code must not exchange the same code again.
 
 For reliable production delivery, configure a verified SMTP provider in Supabase Auth → SMTP Settings and check the sender domain/DNS records.
 
