@@ -29,7 +29,7 @@ body::after{
   background:linear-gradient(112deg,transparent 0%,rgba(211,181,119,.035) 43%,transparent 54%);
   background-size:220% 100%;animation:tv-environment-sweep 19s ease-in-out infinite;
 }
-.app-shell>* ,.tv-site>* ,.tv-authwrap>*{position:relative;z-index:1}
+.app-shell>.sidebar,.app-shell>.main-area,.tv-site>*,.tv-authwrap>*{position:relative;z-index:1}.app-shell>.sidebar{position:sticky;top:0}
 .sidebar{overflow:hidden}
 .sidebar::after{
   content:"";position:absolute;left:0;right:0;top:-35%;height:34%;
