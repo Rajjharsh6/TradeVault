@@ -30,6 +30,9 @@ if not SUPABASE_URL or not SUPABASE_KEY:
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true")
+# Only the Supabase anon/publishable key is exposed to the browser React client.
+app.config["SUPABASE_URL_PUBLIC"] = SUPABASE_URL
+app.config["SUPABASE_ANON_KEY_PUBLIC"] = os.environ.get("SUPABASE_ANON_KEY", "")
 csrf = CSRFProtect(app)
 
 def new_supabase_client() -> Client:
