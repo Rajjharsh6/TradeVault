@@ -27,6 +27,24 @@ if not SUPABASE_URL or not SUPABASE_KEY:
         "SUPABASE_URL and SUPABASE_KEY must be set in your .env file"
     )
 
+def is_service_role_key(key):
+    if key.startswith("sb_secret_"):
+        return True
+    parts = key.split(".")
+    if len(parts) == 3:
+        try:
+            payload = parts[1] + ("=" * (-len(parts[1]) % 4))
+            return json.loads(base64.urlsafe_b64decode(payload)).get("role") == "service_role"
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return False
+    return False
+
+
+if is_service_role_key(SUPABASE_KEY):
+    raise RuntimeError(
+        "SUPABASE_KEY must be the anon/publishable key. Service-role keys bypass Row Level Security."
+    )
+
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true")
@@ -472,7 +490,7 @@ def dashboard():
     try:
         trades = fetch_trades(user_id)
     except Exception as e:
-        flash(f"Could not load trades: {str(e)}", "error")
+        flash("Could not load your trades. Please try again.", "error")
         trades = []
 
     stats = compute_stats(trades)
@@ -551,7 +569,7 @@ def add_trade():
                     get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).remove([uploaded_path])
                 except Exception:
                     pass
-            flash(f"Could not save trade: {str(e)}", "error")
+            flash("Could not save the trade. Check your entries and screenshot, then try again.", "error")
             return render_template("add_trade.html", form_data=request.form)
 
     return render_template("add_trade.html", form_data={})
@@ -568,7 +586,7 @@ def trades():
     try:
         all_trades = fetch_trades(user_id)
     except Exception as e:
-        flash(f"Could not load trades: {str(e)}", "error")
+        flash("Could not load your trades. Please try again.", "error")
         all_trades = []
 
     symbol_filter = request.args.get("symbol", "").strip().upper()
@@ -691,7 +709,7 @@ def edit_trade(trade_id):
                     get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).remove([uploaded_path])
                 except Exception:
                     pass
-            flash(f"Could not update trade: {str(e)}", "error")
+            flash("Could not update the trade. Please check your entries and try again.", "error")
 
     result = client.table("trades").select("*").eq("id", trade_id).eq("user_id", user_id).execute()
     if not result.data:
@@ -712,7 +730,7 @@ def delete_trade(trade_id):
         client.table("trades").delete().eq("id", trade_id).eq("user_id", user_id).execute()
         flash("Trade deleted.", "success")
     except Exception as e:
-        flash(f"Could not delete trade: {str(e)}", "error")
+        flash("Could not delete the trade. Please try again.", "error")
     return redirect(url_for("trades"))
 
 
@@ -727,7 +745,7 @@ def analytics():
     try:
         all_trades = fetch_trades(user_id)
     except Exception as e:
-        flash(f"Could not load trades: {str(e)}", "error")
+        flash("Could not load your trades. Please try again.", "error")
         all_trades = []
 
     stats = compute_stats(all_trades)
@@ -784,7 +802,7 @@ def calendar():
     try:
         all_trades = fetch_trades(user_id)
     except Exception as e:
-        flash(f"Could not load trades: {str(e)}", "error")
+        flash("Could not load your trades. Please try again.", "error")
         all_trades = []
 
     by_date = {}
@@ -825,7 +843,7 @@ def settings():
             client.table("profiles").update(profile_data).eq("id", user_id).execute()
             flash("Settings saved.", "success")
         except Exception as e:
-            flash(f"Could not save settings: {str(e)}", "error")
+            flash("Could not save your settings. Please try again.", "error")
         return redirect(url_for("settings"))
 
     try:
@@ -860,7 +878,7 @@ def profile():
             session["user"]["full_name"] = full_name
             flash("Profile name updated.", "success")
         except Exception as e:
-            flash(f"Could not update profile: {str(e)}", "error")
+            flash("Could not update your profile. Please try again.", "error")
         return redirect(url_for("profile"))
     try:
         profile_result = client.table("profiles").select("*").eq("id", user_id).execute()
