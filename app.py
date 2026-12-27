@@ -66,7 +66,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true",
     SESSION_COOKIE_NAME="session",
-    MAX_CONTENT_LENGTH=13 * 1024 * 1024,
+    MAX_CONTENT_LENGTH=65 * 1024 * 1024,
 )
 
 class EncryptedCookieSessionInterface(SecureCookieSessionInterface):
@@ -692,21 +692,31 @@ def add_trade():
             flash("Trade date, symbol, direction, result, entry price, and profit/loss are required.", "error")
             return render_template("add_trade.html", form_data=request.form)
 
-        uploaded_path = None
+        uploads = [item for item in request.files.getlist("screenshots") if item and item.filename]
+        # Accept the previous single-file field during a rolling deployment.
+        if not uploads and request.files.get("screenshot") and request.files["screenshot"].filename:
+            uploads = [request.files["screenshot"]]
+        if len(uploads) > 5:
+            flash("You can attach up to 5 screenshots to one trade.", "error")
+            return render_template("add_trade.html", form_data=request.form)
+
+        uploaded_paths = []
         try:
-            uploaded_path = compress_and_upload_screenshot(request.files.get("screenshot"))
-            trade_data["screenshot_url"] = uploaded_path
+            for upload in uploads:
+                uploaded_paths.append(compress_and_upload_screenshot(upload))
+            trade_data["screenshot_url"] = uploaded_paths[0] if uploaded_paths else None
+            trade_data["screenshot_urls"] = uploaded_paths
             client = get_user_client()
             client.table("trades").insert(trade_data).execute()
-            flash("Trade and compressed screenshot saved successfully.", "success")
+            flash(f"Trade saved with {len(uploaded_paths)} screenshot(s).", "success")
             return redirect(url_for("dashboard"))
-        except Exception as e:
-            if uploaded_path:
+        except Exception:
+            if uploaded_paths:
                 try:
-                    get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).remove([uploaded_path])
+                    get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).remove(uploaded_paths)
                 except Exception:
                     pass
-            flash("Could not save the trade. Check your entries and screenshot, then try again.", "error")
+            flash("Could not save the trade. Check your entries and screenshots, then try again.", "error")
             return render_template("add_trade.html", form_data=request.form)
 
     return render_template("add_trade.html", form_data={})
@@ -783,7 +793,11 @@ Rules:
 - confidence is 0 to 1. notes briefly identify missing/ambiguous information, without recommendations.
 """
     body = {"contents":[{"parts":[{"text":prompt},{"inlineData":{"mimeType":"image/jpeg","data":image_b64}}]}],
-            "generationConfig":{"responseMimeType":"application/json","maxOutputTokens":700}}
+            "generationConfig":{
+                "responseMimeType":"application/json",
+                "maxOutputTokens":2048,
+                "thinkingConfig":{"thinkingLevel":"low","includeThoughts":False}
+            }}
     endpoint=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     api_request=urllib.request.Request(endpoint,data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type":"application/json","x-goog-api-key":api_key},method="POST")
@@ -801,9 +815,37 @@ Rules:
         app.logger.warning("Gemini screenshot extraction request failed")
         return jsonify({"ok":False,"error":"Could not reach Gemini. Check the connection and try again."}),502
     try:
-        parts=provider_data["candidates"][0]["content"]["parts"]
-        response_text=next(part["text"] for part in parts if part.get("text"))
-        extracted=json.loads(response_text)
+        candidate = provider_data["candidates"][0]
+        parts = candidate.get("content", {}).get("parts", [])
+        # Gemini 3 can return thought parts before its user-facing answer.
+        response_text = next(
+            (part.get("text", "").strip() for part in reversed(parts)
+             if isinstance(part, dict) and part.get("text", "").strip()
+             and not part.get("thought", False)),
+            ""
+        )
+        if not response_text:
+            finish_reason = candidate.get("finishReason", "UNKNOWN")
+            usage = provider_data.get("usageMetadata", {})
+            app.logger.warning(
+                "Gemini screenshot extraction had no final text (finish=%s, output_tokens=%s)",
+                finish_reason, usage.get("candidatesTokenCount")
+            )
+            if finish_reason == "MAX_TOKENS":
+                return jsonify({"ok":False,"error":"Gemini used its response budget before returning the extracted fields. Please retry."}),502
+            return jsonify({"ok":False,"error":"Gemini did not return an extraction result. Please retry or enter details manually."}),502
+
+        cleaned_text = response_text.strip()
+        fence = chr(96) * 3
+        if cleaned_text.startswith(fence):
+            cleaned_text = cleaned_text.strip(chr(96)).removeprefix("json").strip()
+        try:
+            extracted = json.loads(cleaned_text)
+        except json.JSONDecodeError:
+            start, end = cleaned_text.find("{"), cleaned_text.rfind("}")
+            if start < 0 or end <= start:
+                raise
+            extracted = json.loads(cleaned_text[start:end + 1])
     except (KeyError,IndexError,StopIteration,TypeError,json.JSONDecodeError):
         app.logger.warning("Gemini screenshot extraction returned an unreadable response")
         return jsonify({"ok":False,"error":"Gemini returned an unreadable result. Please retry or enter details manually."}),502
@@ -917,10 +959,21 @@ def view_trade(trade_id):
         return redirect(url_for("trades"))
     trade = result.data[0]
     trade["result"] = outcome_from_pnl(trade.get("profit_loss"))
-    try:
-        trade["screenshot_display_url"] = screenshot_display_url(trade.get("screenshot_url"))
-    except Exception:
-        trade["screenshot_display_url"] = None
+    screenshot_paths = trade.get("screenshot_urls") or []
+    if not isinstance(screenshot_paths, list):
+        screenshot_paths = []
+    legacy_path = trade.get("screenshot_url")
+    if legacy_path and legacy_path not in screenshot_paths:
+        screenshot_paths.insert(0, legacy_path)
+    trade["screenshot_display_urls"] = []
+    for screenshot_path in screenshot_paths[:5]:
+        try:
+            display_url = screenshot_display_url(screenshot_path)
+            if display_url:
+                trade["screenshot_display_urls"].append(display_url)
+        except Exception:
+            app.logger.warning("Could not create a signed URL for a trade screenshot")
+    trade["screenshot_display_url"] = trade["screenshot_display_urls"][0] if trade["screenshot_display_urls"] else None
     return render_template("view_trade.html", trade=trade)
 
 
