@@ -1,5 +1,9 @@
 import os
 import uuid
+import hashlib
+import base64
+import json
+from urllib.parse import unquote, urlsplit
 from io import BytesIO
 from datetime import datetime, date
 from functools import wraps
@@ -11,6 +15,12 @@ from flask import (
 from dotenv import load_dotenv
 from supabase import create_client, Client
 from flask_wtf.csrf import CSRFProtect
+from flask.sessions import SecureCookieSessionInterface
+from itsdangerous import BadData
+from cryptography.fernet import Fernet, InvalidToken
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 from PIL import Image, UnidentifiedImageError
 
 load_dotenv()
@@ -27,13 +37,102 @@ if not SUPABASE_URL or not SUPABASE_KEY:
         "SUPABASE_URL and SUPABASE_KEY must be set in your .env file"
     )
 
+def is_service_role_key(key):
+    if key.startswith("sb_secret_"):
+        return True
+    parts = key.split(".")
+    if len(parts) == 3:
+        try:
+            payload = parts[1] + ("=" * (-len(parts[1]) % 4))
+            return json.loads(base64.urlsafe_b64decode(payload)).get("role") == "service_role"
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return False
+    return False
+
+
+if is_service_role_key(SUPABASE_KEY):
+    raise RuntimeError(
+        "SUPABASE_KEY must be the anon/publishable key. Service-role keys bypass Row Level Security."
+    )
+
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
-app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true")
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true",
+    SESSION_COOKIE_NAME="session",
+    MAX_CONTENT_LENGTH=13 * 1024 * 1024,
+)
+
+class EncryptedCookieSessionInterface(SecureCookieSessionInterface):
+    """Encrypt Flask sessions so Supabase refresh tokens aren't readable in browser cookies."""
+
+    def __init__(self, secret_key):
+        key = base64.urlsafe_b64encode(hashlib.sha256(secret_key.encode("utf-8")).digest())
+        self.fernet = Fernet(key)
+
+    def open_session(self, app, request):
+        cookie = request.cookies.get(self.get_cookie_name(app))
+        if not cookie:
+            return self.session_class()
+        try:
+            plaintext = self.fernet.decrypt(cookie.encode("ascii"))
+            data = self.serializer.loads(plaintext.decode("utf-8"))
+            return self.session_class(data)
+        except (InvalidToken, BadData, ValueError, UnicodeDecodeError):
+            # Migrate existing signed (but unencrypted) Flask cookies without forcing logout.
+            legacy_session = super().open_session(app, request)
+            if legacy_session:
+                legacy_session.modified = True
+                return legacy_session
+            return self.session_class()
+
+    def save_session(self, app, session, response):
+        name = self.get_cookie_name(app)
+        domain = self.get_cookie_domain(app)
+        path = self.get_cookie_path(app)
+        secure = self.get_cookie_secure(app)
+        httponly = self.get_cookie_httponly(app)
+        samesite = self.get_cookie_samesite(app)
+
+        if not session:
+            if session.modified:
+                response.delete_cookie(name, domain=domain, path=path, secure=secure,
+                                        httponly=httponly, samesite=samesite)
+            return
+        if not session.modified:
+            if session.accessed:
+                response.vary.add("Cookie")
+            return
+
+        payload = self.serializer.dumps(dict(session)).encode("utf-8")
+        encrypted = self.fernet.encrypt(payload).decode("ascii")
+        response.set_cookie(
+            name, encrypted, expires=self.get_expiration_time(app, session),
+            httponly=httponly, domain=domain, path=path,
+            secure=secure, samesite=samesite,
+        )
+        if session.accessed:
+            response.vary.add("Cookie")
+
+
+app.session_interface = EncryptedCookieSessionInterface(SECRET_KEY)
+
+# Render terminates TLS at its proxy. Trust one forwarded client-IP/protocol hop.
+if os.environ.get("TRUST_PROXY", "true").lower() == "true":
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+
 # Only the Supabase anon/publishable key is exposed to the browser React client.
 app.config["SUPABASE_URL_PUBLIC"] = SUPABASE_URL
 app.config["SUPABASE_ANON_KEY_PUBLIC"] = os.environ.get("SUPABASE_ANON_KEY", "")
 csrf = CSRFProtect(app)
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    storage_uri=os.environ.get("RATELIMIT_STORAGE_URI", "memory://"),
+    default_limits=[],
+)
 
 def new_supabase_client() -> Client:
     """Return an isolated Supabase client; never share mutable auth state."""
@@ -56,6 +155,11 @@ def compress_and_upload_screenshot(upload):
         image = Image.open(BytesIO(raw))
         if image.format not in {"JPEG", "PNG", "WEBP"}:
             raise ValueError("Upload a JPG, PNG or WEBP screenshot.")
+        if image.width * image.height > 40_000_000:
+            raise ValueError("Screenshot dimensions are too large. Please use an image under 40 megapixels.")
+        if getattr(image, "n_frames", 1) > 1:
+            raise ValueError("Animated images are not supported. Upload a still screenshot.")
+        image.load()
         image = image.convert("RGB")
         image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
         output = BytesIO()
@@ -74,8 +178,26 @@ def compress_and_upload_screenshot(upload):
 def screenshot_display_url(stored_value):
     if not stored_value:
         return None
-    if stored_value.startswith("http://") or stored_value.startswith("https://"):
-        return stored_value
+
+    # Older records may contain a public Supabase Storage URL. Convert known
+    # TradeVault bucket URLs back to object paths so they can be signed after
+    # the bucket is switched to private; preserve unrelated external URLs.
+    if stored_value.startswith(("http://", "https://")):
+        path = urlsplit(stored_value).path
+        markers = (
+            f"/storage/v1/object/public/{SUPABASE_STORAGE_BUCKET}/",
+            f"/storage/v1/object/sign/{SUPABASE_STORAGE_BUCKET}/",
+            f"/storage/v1/object/authenticated/{SUPABASE_STORAGE_BUCKET}/",
+        )
+        object_path = None
+        for marker in markers:
+            if marker in path:
+                object_path = unquote(path.split(marker, 1)[1])
+                break
+        if not object_path:
+            return stored_value
+        stored_value = object_path
+
     result = get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).create_signed_url(stored_value, 3600)
     return result.get("signedURL") or result.get("signedUrl")
 
@@ -114,6 +236,21 @@ def login_required(f):
             return redirect(url_for("login"))
         return f(*args, **kwargs)
     return wrapper
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if request.is_secure:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if session.get("user"):
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 
 @app.context_processor
@@ -268,6 +405,7 @@ def index():
 
 
 @app.route("/login", methods=["GET", "POST"])
+@limiter.limit("5 per minute", methods=["POST"])
 def login():
     if request.method == "GET":
         if session.get("user"):
@@ -290,6 +428,7 @@ def login():
                 {"email": email, "password": password}
             )
             if response.user and response.session:
+                session.clear()
                 session["user"] = {
                     "id": response.user.id,
                     "email": response.user.email,
@@ -301,12 +440,14 @@ def login():
             else:
                 flash("Invalid email or password.", "error")
         except Exception as e:
-            flash(f"Login failed: {str(e)}", "error")
+            app.logger.warning("TradeVault login failed")
+            flash("Unable to sign in with those details. Please try again.", "error")
 
     return render_template("login.html")
 
 
 @app.route("/register", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
 def register():
     if request.method == "GET":
         if session.get("user"):
@@ -344,12 +485,14 @@ def register():
             else:
                 flash("Registration failed. Please try again.", "error")
         except Exception as e:
-            flash(f"Registration failed: {str(e)}", "error")
+            app.logger.warning("TradeVault registration failed")
+            flash("Registration could not be completed. Please check your details and try again.", "error")
 
     return render_template("register.html")
 
 
 @app.route("/forgot-password", methods=["GET", "POST"])
+@limiter.limit("3 per hour", methods=["POST"])
 def forgot_password():
     if request.method == "GET":
         return render_template("react_auth.html", auth_page="forgot")
@@ -371,6 +514,7 @@ def forgot_password():
 
 
 @app.route("/reset-password", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
 def reset_password():
     if request.method == "GET":
         return render_template("react_auth.html", auth_page="reset")
@@ -437,8 +581,14 @@ def auth_callback():
 
 @app.route("/auth/session", methods=["POST"])
 @csrf.exempt
+@limiter.limit("20 per minute")
 def create_web_session():
     """Bridge a verified Supabase JS session into the existing Flask session."""
+    origin = request.headers.get("Origin", "").rstrip("/")
+    expected_origin = f"{request.scheme}://{request.host}".rstrip("/")
+    if not origin or origin != expected_origin:
+        return jsonify({"ok": False, "error": "Request origin could not be verified."}), 403
+
     payload = request.get_json(silent=True) or {}
     access_token = (payload.get("access_token") or "").strip()
     refresh_token = (payload.get("refresh_token") or "").strip()
@@ -472,7 +622,7 @@ def dashboard():
     try:
         trades = fetch_trades(user_id)
     except Exception as e:
-        flash(f"Could not load trades: {str(e)}", "error")
+        flash("Could not load your trades. Please try again.", "error")
         trades = []
 
     stats = compute_stats(trades)
@@ -499,6 +649,7 @@ def dashboard():
 
 @app.route("/add-trade", methods=["GET", "POST"])
 @login_required
+@limiter.limit("20 per hour", methods=["POST"])
 def add_trade():
     if request.method == "POST":
         user_id = session["user"]["id"]
@@ -551,7 +702,7 @@ def add_trade():
                     get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).remove([uploaded_path])
                 except Exception:
                     pass
-            flash(f"Could not save trade: {str(e)}", "error")
+            flash("Could not save the trade. Check your entries and screenshot, then try again.", "error")
             return render_template("add_trade.html", form_data=request.form)
 
     return render_template("add_trade.html", form_data={})
@@ -568,7 +719,7 @@ def trades():
     try:
         all_trades = fetch_trades(user_id)
     except Exception as e:
-        flash(f"Could not load trades: {str(e)}", "error")
+        flash("Could not load your trades. Please try again.", "error")
         all_trades = []
 
     symbol_filter = request.args.get("symbol", "").strip().upper()
@@ -646,6 +797,7 @@ def view_trade(trade_id):
 
 @app.route("/trade/<trade_id>/edit", methods=["GET", "POST"])
 @login_required
+@limiter.limit("20 per hour", methods=["POST"])
 def edit_trade(trade_id):
     user_id = session["user"]["id"]
     client = get_user_client()
@@ -691,7 +843,7 @@ def edit_trade(trade_id):
                     get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).remove([uploaded_path])
                 except Exception:
                     pass
-            flash(f"Could not update trade: {str(e)}", "error")
+            flash("Could not update the trade. Please check your entries and try again.", "error")
 
     result = client.table("trades").select("*").eq("id", trade_id).eq("user_id", user_id).execute()
     if not result.data:
@@ -712,7 +864,7 @@ def delete_trade(trade_id):
         client.table("trades").delete().eq("id", trade_id).eq("user_id", user_id).execute()
         flash("Trade deleted.", "success")
     except Exception as e:
-        flash(f"Could not delete trade: {str(e)}", "error")
+        flash("Could not delete the trade. Please try again.", "error")
     return redirect(url_for("trades"))
 
 
@@ -727,7 +879,7 @@ def analytics():
     try:
         all_trades = fetch_trades(user_id)
     except Exception as e:
-        flash(f"Could not load trades: {str(e)}", "error")
+        flash("Could not load your trades. Please try again.", "error")
         all_trades = []
 
     stats = compute_stats(all_trades)
@@ -784,7 +936,7 @@ def calendar():
     try:
         all_trades = fetch_trades(user_id)
     except Exception as e:
-        flash(f"Could not load trades: {str(e)}", "error")
+        flash("Could not load your trades. Please try again.", "error")
         all_trades = []
 
     by_date = {}
@@ -825,7 +977,7 @@ def settings():
             client.table("profiles").update(profile_data).eq("id", user_id).execute()
             flash("Settings saved.", "success")
         except Exception as e:
-            flash(f"Could not save settings: {str(e)}", "error")
+            flash("Could not save your settings. Please try again.", "error")
         return redirect(url_for("settings"))
 
     try:
@@ -860,7 +1012,7 @@ def profile():
             session["user"]["full_name"] = full_name
             flash("Profile name updated.", "success")
         except Exception as e:
-            flash(f"Could not update profile: {str(e)}", "error")
+            flash("Could not update your profile. Please try again.", "error")
         return redirect(url_for("profile"))
     try:
         profile_result = client.table("profiles").select("*").eq("id", user_id).execute()
@@ -883,10 +1035,16 @@ def profile():
 
 @app.route("/security", methods=["GET", "POST"])
 @login_required
+@limiter.limit("5 per hour", methods=["POST"])
 def security():
     if request.method == "POST":
+        current_password = request.form.get("current_password", "")
         new_password = request.form.get("new_password", "")
         confirm_password = request.form.get("confirm_password", "")
+
+        if not current_password:
+            flash("Enter your current password to confirm this change.", "error")
+            return redirect(url_for("security"))
 
         if len(new_password) < 8:
             flash("New password must be at least 8 characters long.", "error")
@@ -897,11 +1055,20 @@ def security():
             return redirect(url_for("security"))
 
         try:
-            client = get_user_client()
+            client = new_supabase_client()
+            verified = client.auth.sign_in_with_password({
+                "email": session["user"]["email"],
+                "password": current_password,
+            })
+            if not verified.user or verified.user.id != session["user"]["id"] or not verified.session:
+                raise ValueError("Current password verification failed.")
             client.auth.update_user({"password": new_password})
+            session["access_token"] = verified.session.access_token
+            session["refresh_token"] = verified.session.refresh_token
             flash("Password updated successfully.", "success")
         except Exception as e:
-            flash(f"Could not update password: {str(e)}", "error")
+            app.logger.exception("TradeVault password update failed")
+            flash("Could not update your password. Please try again.", "error")
 
         return redirect(url_for("security"))
 
@@ -911,6 +1078,16 @@ def security():
 # =========================================================
 # ERROR HANDLERS
 # =========================================================
+
+@app.errorhandler(413)
+def request_too_large(error):
+    return render_template("error.html", code=413, message="The uploaded file or request is too large."), 413
+
+
+@app.errorhandler(429)
+def rate_limit_error(error):
+    return render_template("error.html", code=429, message="Too many attempts. Please wait a little and try again."), 429
+
 
 @app.errorhandler(404)
 def not_found_error(error):
@@ -923,4 +1100,4 @@ def internal_error(error):
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG", "false").lower() == "true")
