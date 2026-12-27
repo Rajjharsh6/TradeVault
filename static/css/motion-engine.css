@@ -1,0 +1,83 @@
+/* Motion.dev scene layers and transition surfaces for TradeVault. */
+.app-shell, .tv-site, .tv-authwrap { position: relative; isolation: isolate; }
+.app-shell { overflow: visible; }
+.tv-site, .tv-authwrap { overflow: hidden; }
+.tv-motion-scene {
+  position: absolute; inset: 0; z-index: 0; overflow: hidden;
+  pointer-events: none; contain: paint;
+}
+.tv-motion-scene > span {
+  position: absolute; display: block; pointer-events: none;
+  will-change: transform, opacity;
+}
+.tv-motion-orb-a {
+  width: min(72vw, 900px); height: min(72vw, 900px);
+  left: -24%; top: -30%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(57,132,86,.29), rgba(57,132,86,.11) 38%, transparent 72%);
+  filter: blur(34px);
+}
+.tv-motion-orb-b {
+  width: min(62vw, 780px); height: min(62vw, 780px);
+  right: -22%; top: 2%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(204,169,103,.23), rgba(204,169,103,.08) 40%, transparent 72%);
+  filter: blur(40px);
+}
+.tv-motion-orb-c {
+  width: min(78vw, 960px); height: min(78vw, 960px);
+  left: 18%; bottom: -58%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(55,117,79,.23), rgba(55,117,79,.07) 42%, transparent 72%);
+  filter: blur(44px);
+}
+.tv-motion-ribbon {
+  inset: -42%; opacity: .34;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(211,179,116,.13) 42deg, transparent 88deg, rgba(66,130,87,.13) 156deg, transparent 218deg);
+  filter: blur(30px);
+}
+.tv-motion-grid {
+  inset: -2%; opacity: .2;
+  background-image: linear-gradient(rgba(229,210,169,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(229,210,169,.035) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: linear-gradient(to bottom, black, transparent 88%);
+}
+.app-shell > .sidebar, .app-shell > .main-area,
+.tv-site > :not(.tv-motion-scene), .tv-authwrap > :not(.tv-motion-scene) {
+  position: relative; z-index: 1;
+}
+.app-shell > .sidebar { position: sticky; top: 0; }
+.tv-motion-progress {
+  position: fixed; z-index: 100001; top: 0; left: 0;
+  width: 100%; height: 2px; transform: scaleX(0);
+  transform-origin: left center; pointer-events: none;
+  background: linear-gradient(90deg, #729b78, #d9bc80, #f0dfb7);
+  box-shadow: 0 0 12px rgba(213,180,119,.34);
+}
+.tv-motion-curtain {
+  position: fixed; z-index: 100002; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 72% 30%, rgba(205,171,105,.32), transparent 42%),
+    radial-gradient(ellipse at 18% 75%, rgba(61,130,83,.35), transparent 46%), #0a0d0b;
+  clip-path: circle(0% at 50% 50%);
+}
+@media (max-width: 768px) {
+  .tv-motion-orb-a { width: 118vw; height: 118vw; }
+  .tv-motion-orb-b { width: 102vw; height: 102vw; }
+  .tv-motion-orb-c { width: 128vw; height: 128vw; }
+  .tv-motion-grid { background-size: 48px 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tv-motion-scene, .tv-motion-progress, .tv-motion-curtain { display: none !important; }
+}
+
+@media (max-width: 768px) {
+  .app-shell > .sidebar {
+    position: fixed !important;
+    inset: 0 auto 0 0;
+    z-index: 101;
+    width: min(84vw, 300px);
+    height: 100dvh;
+    transform: translateX(-105%);
+  }
+  .app-shell > .sidebar.open { transform: translateX(0); }
+  .app-shell { overflow: visible; }
+  body.tv-sidebar-open { overflow: hidden; }
+  .tv-motion-scene { position: absolute; }
+}
