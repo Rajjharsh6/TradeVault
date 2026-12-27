@@ -97,6 +97,11 @@
                 <input type="file" id="screenshot" name="screenshot" accept="image/jpeg,image/png,image/webp">
                 <small>JPG, PNG or WEBP · up to 12 MB. Automatically resized and compressed before secure storage.</small>
                 <div id="screenshotPreview" class="screenshot-preview" hidden><img id="screenshotPreviewImage" alt="Screenshot preview"><span id="screenshotSize"></span></div>
+                <div class="form-group" style="margin-top:12px">
+                    <button type="button" class="btn btn-secondary" id="analyzeTradingView">✨ Analyse TradingView screenshot with Gemini</button>
+                    <p id="aiImportStatus" role="status" aria-live="polite" style="margin:8px 0 0;font-size:13px;color:var(--text-muted,#64748b)">Upload a TradingView chart, then analyse it to prefill visible details.</p>
+                    <p id="aiImportReview" hidden style="margin:6px 0 0;font-size:13px;color:var(--text-muted,#64748b)"></p>
+                </div>
             </div>
         </div>
 
@@ -120,6 +125,53 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   pnl.addEventListener('input', syncResult);
   syncResult();
+
+  const analyzeButton = document.getElementById('analyzeTradingView');
+  const screenshotInput = document.getElementById('screenshot');
+  const status = document.getElementById('aiImportStatus');
+  const review = document.getElementById('aiImportReview');
+  if (!analyzeButton || !screenshotInput || !status) return;
+  const fieldNames = ['trade_date','symbol','direction','timeframe','entry_price','exit_price','stop_loss','take_profit','strategy'];
+
+  analyzeButton.addEventListener('click', async function () {
+    if (!screenshotInput.files || !screenshotInput.files[0]) {
+      status.textContent = 'Choose your TradingView screenshot first.';
+      return;
+    }
+    const formData = new FormData();
+    formData.append('screenshot', screenshotInput.files[0]);
+    const csrfInput = document.querySelector('input[name="csrf_token"]');
+    analyzeButton.disabled = true;
+    analyzeButton.textContent = 'Analysing screenshot…';
+    status.textContent = 'Gemini is reading the TradingView chart. This may take a few seconds.';
+    review.hidden = true;
+    try {
+      const response = await fetch('/api/ai/tradingview-extract', {
+        method:'POST', headers:{'X-CSRFToken':csrfInput ? csrfInput.value : ''},
+        body:formData, credentials:'same-origin'
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not analyse screenshot.');
+      let filled = [];
+      fieldNames.forEach(function(name) {
+        const value = data.fields ? data.fields[name] : null;
+        const input = document.getElementById(name);
+        if (input && value !== null && value !== undefined && value !== '' && !input.value) {
+          input.value = value;
+          filled.push(name.replaceAll('_',' '));
+        }
+      });
+      syncResult();
+      status.textContent = 'Analysis complete. ' + filled.length + ' field(s) prefilled. Confidence: ' + Math.round((Number(data.confidence)||0)*100) + '%.';
+      review.textContent = (data.message || 'Review the extracted details before saving.') + (data.notes ? ' Note: ' + data.notes : '');
+      review.hidden = false;
+    } catch(error) {
+      status.textContent = error.message || 'Analysis failed. You can still enter details manually.';
+    } finally {
+      analyzeButton.disabled = false;
+      analyzeButton.textContent = '✨ Analyse TradingView screenshot with Gemini';
+    }
+  });
 });
 </script>
 {% endblock %}
