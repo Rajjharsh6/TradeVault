@@ -1,6 +1,6 @@
 /* Motion.dev scene layers and transition surfaces for TradeVault. */
 .app-shell, .tv-site, .tv-authwrap { position: relative; isolation: isolate; }
-.app-shell { overflow: clip; }
+.app-shell { overflow: visible; }
 .tv-site, .tv-authwrap { overflow: hidden; }
 .tv-motion-scene {
   position: absolute; inset: 0; z-index: 0; overflow: hidden;
@@ -65,4 +65,19 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .tv-motion-scene, .tv-motion-progress, .tv-motion-curtain { display: none !important; }
+}
+
+@media (max-width: 768px) {
+  .app-shell > .sidebar {
+    position: fixed !important;
+    inset: 0 auto 0 0;
+    z-index: 101;
+    width: min(84vw, 300px);
+    height: 100dvh;
+    transform: translateX(-105%);
+  }
+  .app-shell > .sidebar.open { transform: translateX(0); }
+  .app-shell { overflow: visible; }
+  body.tv-sidebar-open { overflow: hidden; }
+  .tv-motion-scene { position: absolute; }
 }
