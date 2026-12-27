@@ -824,6 +824,7 @@ input,select,textarea{background:#171511!important;border-color:rgba(202,174,119
 .profile-edit-card{padding:26px}.profile-edit-form{display:grid;gap:17px;max-width:520px}.profile-edit-form .form-group{display:grid;gap:8px}.profile-edit-form small,.screenshot-upload-field small{color:var(--text-muted);font-size:11px;line-height:1.5}
 .profile-stats-grid{margin-top:0}.screenshot-preview{margin-top:10px;display:flex;align-items:center;gap:12px;color:var(--text-secondary);font-size:11px}.screenshot-preview img{width:112px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--border-color-strong)}
 .screenshot-display{margin-top:25px}.screenshot-display img{display:block;max-width:100%;max-height:680px;object-fit:contain;margin-top:12px;border:1px solid var(--border-color);border-radius:12px}
+.trade-screenshot-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;margin-top:14px}.trade-screenshot-gallery a{display:block;min-width:0}.trade-screenshot-gallery img{width:100%;height:auto;max-height:560px;object-fit:contain;margin:0;background:var(--surface-raised,var(--panel-bg));}
 @media(max-width:760px){.profile-page-grid{grid-template-columns:1fr}.profile-identity-card{min-height:220px}}
 
 
