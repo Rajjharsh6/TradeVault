@@ -165,7 +165,7 @@ def compress_and_upload_screenshot(upload):
             raise ValueError("Animated images are not supported. Upload a still screenshot.")
         image.load()
         image = image.convert("RGB")
-        image.thumbnail((2560, 2560), Image.Resampling.LANCZOS)
+        image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
         output = BytesIO()
         image.save(output, format="JPEG", quality=55, optimize=True, progressive=True)
         compressed = output.getvalue()
