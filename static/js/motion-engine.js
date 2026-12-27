@@ -88,11 +88,11 @@ import { animate, inView, scroll } from "https://cdn.jsdelivr.net/npm/motion@15.
       run(path, { pathLength: [0, 1] },
         { duration: 3.2, repeat: Infinity, repeatType: "mirror", ease: "easeInOut" }));
 
-    root.querySelectorAll(".content > *, .tv-feature, .tv-cta, .tv-sectionhead, .tv-authcard, .tv-authvisual")
+    root.querySelectorAll(".content > *, .tv-cta, .tv-sectionhead")
       .forEach((element) => inView(element, (target) => {
         run(target, { opacity: [0, 1], y: [22, 0], scale: [.985, 1] },
           { duration: .72, ease: [.2, .75, .2, 1] });
-      }, { once: true, amount: .12 }));
+      }, { amount: .12 }));
   }
 
   function scan(node) {
