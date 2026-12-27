@@ -1023,8 +1023,7 @@ input, select, textarea { max-width: 100%; min-width: 0; }
   inset: 0;
   z-index: 90;
   background: rgba(3, 5, 4, .68);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
+  /* Keep the page sharp while the navigation drawer is open. */
   opacity: 0;
   transition: opacity .22s ease;
 }
