@@ -1015,6 +1015,10 @@ input, select, textarea { max-width: 100%; min-width: 0; }
 
 .tv-sidebar-backdrop {
   display: none;
+  appearance: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
   position: fixed;
   inset: 0;
   z-index: 90;
