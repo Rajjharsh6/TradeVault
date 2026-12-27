@@ -869,6 +869,9 @@ CONFIDENCE:
     direction="Long" if direction in {"long","buy"} else "Short" if direction in {"short","sell"} else ""
     timeframe=str(extracted.get("timeframe") or "").strip()[:16]
     strategy=str(extracted.get("strategy") or "").strip()[:80]
+    market_condition=str(extracted.get("market_condition") or "").strip()
+    if market_condition not in {"Bullish trend", "Bearish trend", "Ranging", "Unclear"}:
+        market_condition=""
     trade_date=str(extracted.get("trade_date") or "").strip()
     try:
         if trade_date: datetime.strptime(trade_date,"%Y-%m-%d")
@@ -880,7 +883,7 @@ CONFIDENCE:
         "exit_price":_clean_ai_number(extracted.get("exit_price")),
         "stop_loss":_clean_ai_number(extracted.get("stop_loss")),
         "take_profit":_clean_ai_number(extracted.get("take_profit")),"strategy":strategy,
-        "market_condition":str(extracted.get("market_condition") or "").strip()[:40],
+        "market_condition":market_condition,
         "lot_size":None,"risk_percent":None,"profit_loss":None}
     clean_confidence = {}
     for name, value in fields.items():
