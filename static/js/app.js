@@ -85,6 +85,12 @@ document.addEventListener("DOMContentLoaded", function () {
         toggleBtn.setAttribute("aria-controls", "sidebar");
         toggleBtn.setAttribute("aria-expanded", "false");
         toggleBtn.addEventListener("click", function () {
+            if (window.innerWidth > 768) {
+                var shell = document.querySelector(".app-shell");
+                if (shell) shell.classList.toggle("tv-sidebar-collapsed");
+                toggleBtn.setAttribute("aria-expanded", shell && shell.classList.contains("tv-sidebar-collapsed") ? "false" : "true");
+                return;
+            }
             sidebar.classList.contains("open") ? closeSidebar() : openSidebar();
         });
         backdrop.addEventListener("click", closeSidebar);
@@ -106,9 +112,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
 var CHART_COLORS = {
     blue: "#4F46E5",
-    green: "#22c55e",
-    red: "#ef4444",
-    amber: "#f5a623",
+    green: "#059669",
+    red: "#DC2626",
+    amber: "#D97706",
     grid: "rgba(17,24,39,0.08)",
     text: "#667085"
 };
@@ -154,7 +160,7 @@ window.TradeVaultCharts = {
                         label: "Equity",
                         data: data.equityValues,
                         borderColor: CHART_COLORS.blue,
-                        backgroundColor: "rgba(79,124,255,0.12)",
+                        backgroundColor: "rgba(79,70,229,0.10)",
                         fill: true,
                         tension: 0.3,
                         pointRadius: 0
