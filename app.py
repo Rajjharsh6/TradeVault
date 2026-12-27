@@ -66,7 +66,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true",
     SESSION_COOKIE_NAME="session",
-    MAX_CONTENT_LENGTH=13 * 1024 * 1024,
+    MAX_CONTENT_LENGTH=65 * 1024 * 1024,
 )
 
 class EncryptedCookieSessionInterface(SecureCookieSessionInterface):
@@ -692,21 +692,31 @@ def add_trade():
             flash("Trade date, symbol, direction, result, entry price, and profit/loss are required.", "error")
             return render_template("add_trade.html", form_data=request.form)
 
-        uploaded_path = None
+        uploads = [item for item in request.files.getlist("screenshots") if item and item.filename]
+        # Accept the previous single-file field during a rolling deployment.
+        if not uploads and request.files.get("screenshot") and request.files["screenshot"].filename:
+            uploads = [request.files["screenshot"]]
+        if len(uploads) > 5:
+            flash("You can attach up to 5 screenshots to one trade.", "error")
+            return render_template("add_trade.html", form_data=request.form)
+
+        uploaded_paths = []
         try:
-            uploaded_path = compress_and_upload_screenshot(request.files.get("screenshot"))
-            trade_data["screenshot_url"] = uploaded_path
+            for upload in uploads:
+                uploaded_paths.append(compress_and_upload_screenshot(upload))
+            trade_data["screenshot_url"] = uploaded_paths[0] if uploaded_paths else None
+            trade_data["screenshot_urls"] = uploaded_paths
             client = get_user_client()
             client.table("trades").insert(trade_data).execute()
-            flash("Trade and compressed screenshot saved successfully.", "success")
+            flash(f"Trade saved with {len(uploaded_paths)} screenshot(s).", "success")
             return redirect(url_for("dashboard"))
-        except Exception as e:
-            if uploaded_path:
+        except Exception:
+            if uploaded_paths:
                 try:
-                    get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).remove([uploaded_path])
+                    get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).remove(uploaded_paths)
                 except Exception:
                     pass
-            flash("Could not save the trade. Check your entries and screenshot, then try again.", "error")
+            flash("Could not save the trade. Check your entries and screenshots, then try again.", "error")
             return render_template("add_trade.html", form_data=request.form)
 
     return render_template("add_trade.html", form_data={})
@@ -917,10 +927,21 @@ def view_trade(trade_id):
         return redirect(url_for("trades"))
     trade = result.data[0]
     trade["result"] = outcome_from_pnl(trade.get("profit_loss"))
-    try:
-        trade["screenshot_display_url"] = screenshot_display_url(trade.get("screenshot_url"))
-    except Exception:
-        trade["screenshot_display_url"] = None
+    screenshot_paths = trade.get("screenshot_urls") or []
+    if not isinstance(screenshot_paths, list):
+        screenshot_paths = []
+    legacy_path = trade.get("screenshot_url")
+    if legacy_path and legacy_path not in screenshot_paths:
+        screenshot_paths.insert(0, legacy_path)
+    trade["screenshot_display_urls"] = []
+    for screenshot_path in screenshot_paths[:5]:
+        try:
+            display_url = screenshot_display_url(screenshot_path)
+            if display_url:
+                trade["screenshot_display_urls"].append(display_url)
+        except Exception:
+            app.logger.warning("Could not create a signed URL for a trade screenshot")
+    trade["screenshot_display_url"] = trade["screenshot_display_urls"][0] if trade["screenshot_display_urls"] else None
     return render_template("view_trade.html", trade=trade)
 
 
