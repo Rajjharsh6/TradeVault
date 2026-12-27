@@ -90,12 +90,12 @@ document.addEventListener("DOMContentLoaded", function () {
 // =========================================================
 
 var CHART_COLORS = {
-    blue: "#4f7cff",
+    blue: "#4F46E5",
     green: "#22c55e",
     red: "#ef4444",
     amber: "#f5a623",
-    grid: "rgba(255,255,255,0.06)",
-    text: "#8b92a5"
+    grid: "rgba(17,24,39,0.08)",
+    text: "#667085"
 };
 
 function baseChartOptions(extra) {
