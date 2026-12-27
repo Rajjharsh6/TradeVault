@@ -165,6 +165,7 @@ document.addEventListener('DOMContentLoaded', function () {
     analyzeButton.textContent = 'Analysing screenshots…';
     review.hidden = true;
     const filled = new Set();
+    const lowConfidence = new Set();
     const notes = [];
     let confidenceTotal = 0;
     let successful = 0;
