@@ -6,6 +6,7 @@
 <title>{% block title %}TradeVault{% endblock %}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/motion-live.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/motion-engine.css') }}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 {% block head %}{% endblock %}
@@ -104,7 +105,6 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 {% block scripts %}{% endblock %}
-<script src="{{ url_for('static', filename='js/motion.js') }}"></script>
-<script src="{{ url_for('static', filename='js/motion-live.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/motion-engine.js') }}"></script>
 </body>
 </html>
