@@ -131,7 +131,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const status = document.getElementById('aiImportStatus');
   const review = document.getElementById('aiImportReview');
   if (!analyzeButton || !screenshotInput || !status) return;
-  const fieldNames = ['trade_date','symbol','direction','timeframe','entry_price','exit_price','stop_loss','take_profit','strategy'];
+  const fieldNames = ['trade_date','symbol','direction','timeframe','entry_price','exit_price','stop_loss','take_profit','strategy','market_condition'];
 
   screenshotInput.addEventListener('change', function () {
     const count = screenshotInput.files ? screenshotInput.files.length : 0;
@@ -165,6 +165,7 @@ document.addEventListener('DOMContentLoaded', function () {
     analyzeButton.textContent = 'Analysing screenshots…';
     review.hidden = true;
     const filled = new Set();
+    const lowConfidence = new Set();
     const notes = [];
     let confidenceTotal = 0;
     let successful = 0;
@@ -187,9 +188,12 @@ document.addEventListener('DOMContentLoaded', function () {
         fieldNames.forEach(function(name) {
           const value = data.fields ? data.fields[name] : null;
           const input = document.getElementById(name);
-          if (input && value !== null && value !== undefined && value !== '' && !input.value) {
+          const score = data.field_confidence ? Number(data.field_confidence[name]) : 0;
+          if (value !== null && value !== undefined && value !== '' && score >= 0.70 && input && !input.value) {
             input.value = value;
             filled.add(name.replaceAll('_',' '));
+          } else if (value !== null && value !== undefined && value !== '' && score < 0.70) {
+            lowConfidence.add(name.replaceAll('_',' '));
           }
         });
         if (data.notes) notes.push(files[index].name + ': ' + data.notes);
@@ -197,7 +201,7 @@ document.addEventListener('DOMContentLoaded', function () {
       syncResult();
       if (!successful) throw new Error(notes.join(' ') || 'Could not analyse the selected screenshots.');
       status.textContent = 'Analysis complete: ' + successful + '/' + files.length + ' screenshot(s). ' + filled.size + ' field(s) prefilled. Average confidence: ' + Math.round((confidenceTotal / successful) * 100) + '%.';
-      review.textContent = 'Review all extracted details before saving.' + (notes.length ? ' ' + notes.join(' | ') : '');
+      review.textContent = 'Review all extracted details before saving. Low-confidence fields were deliberately left blank: ' + (lowConfidence.size ? Array.from(lowConfidence).join(', ') : 'none') + '.' + (notes.length ? ' ' + notes.join(' | ') : '');
       review.hidden = false;
     } catch(error) {
       status.textContent = error.message || 'Analysis failed. You can still enter details manually.';
