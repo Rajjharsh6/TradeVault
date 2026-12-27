@@ -107,7 +107,9 @@ import { animate, inView, scroll } from "https://cdn.jsdelivr.net/npm/motion@15.
     progress.className = "tv-motion-progress";
     progress.setAttribute("aria-hidden", "true");
     document.body.appendChild(progress);
-    cancelScroll = scroll(animate(progress, { scaleX: [0, 1] }, { ease: "linear" }));
+    const progressAnimation = animate(progress, { scaleX: [0, 1] }, { ease: "linear" });
+    active.push(progressAnimation);
+    cancelScroll = scroll(progressAnimation);
   }
 
   function setupPress() {
@@ -159,6 +161,8 @@ import { animate, inView, scroll } from "https://cdn.jsdelivr.net/npm/motion@15.
       if (event.matches) {
         active.forEach((control) => control.stop());
         cancelScroll?.();
+        cancelScroll = null;
+        document.querySelector(".tv-motion-progress")?.remove();
       } else {
         document.querySelectorAll(roots).forEach((root) => {
           delete root.dataset.motionReady;
