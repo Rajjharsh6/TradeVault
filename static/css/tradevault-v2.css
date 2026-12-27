@@ -80,3 +80,104 @@ button.tv-tap-press,.btn.tv-tap-press,.tv-btn.tv-tap-press{animation-name:tv-but
 @keyframes tv-button-press{0%{transform:scale(1)}45%{transform:scale(.93);filter:brightness(1.18)}100%{transform:scale(1)}}
 @keyframes tv-nav-press{0%{transform:translateX(0) scale(1)}45%{transform:translateX(3px) scale(.96)}100%{transform:translateX(0) scale(1)}}
 @media(prefers-reduced-motion:reduce){.tv-transition-overlay{display:none!important}body.tv-page-leaving .app-shell,body.tv-page-leaving #tradevault-root{transform:none!important;filter:none!important}}
+
+
+/* Refined mobile layouts for TradeVault landing and Supabase auth screens. */
+.tv-site, .tv-authwrap { width: 100%; max-width: 100%; overflow-x: clip; }
+.tv-nav, .tv-hero, .tv-featurewrap, .tv-cta, .tv-authpanel, .tv-authcard { min-width: 0; }
+.tv-hero > *, .tv-dash, .tv-feature, .tv-cta { min-width: 0; max-width: 100%; }
+.tv-dash { overflow: hidden; }
+.tv-dashhead { gap: 10px; flex-wrap: wrap; }
+.tv-dashhead > * { min-width: 0; overflow-wrap: anywhere; }
+.tv-chart { max-width: 100%; }
+.tv-chart svg { max-width: 100%; }
+.tv-feature p, .tv-lead, .tv-authsubtitle { overflow-wrap: anywhere; }
+
+@media (max-width: 850px) {
+  .tv-nav {
+    height: auto;
+    min-height: 70px;
+    padding: 13px 20px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .tv-navlinks {
+    display: flex !important;
+    order: 3;
+    flex: 1 0 100%;
+    width: 100%;
+    min-width: 0;
+    gap: 22px;
+    padding: 7px 0 3px;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+  .tv-navlinks::-webkit-scrollbar { display: none; }
+  .tv-navactions { margin-left: auto; gap: 8px; }
+  .tv-hero {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 30px;
+    padding: 58px 24px 70px;
+  }
+  .tv-hero > div { min-width: 0; }
+  .tv-preview { width: 100%; max-width: 620px; }
+  .tv-dash { transform: none !important; }
+  .tv-proof { flex-wrap: wrap; gap: 18px 24px; }
+  .tv-features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tv-cta { width: calc(100% - 40px); margin: 0 auto 64px; }
+  .tv-authwrap { grid-template-columns: minmax(0, 1fr); }
+  .tv-authvisual { display: none !important; }
+  .tv-authpanel { min-height: 100svh; padding: 32px 22px; }
+  .tv-authcard { width: min(100%, 440px); }
+}
+
+@media (max-width: 560px) {
+  .tv-nav { padding: 12px 15px; }
+  .tv-brand { font-size: 12px; gap: 9px; letter-spacing: .09em; }
+  .tv-mark { width: 33px; height: 33px; font-size: 16px; }
+  .tv-navactions { gap: 6px; }
+  .tv-navactions .tv-btn { padding: 9px 10px; font-size: 10px; white-space: nowrap; }
+  .tv-navlinks { gap: 18px; font-size: 12px; }
+  .tv-hero { padding: 46px 18px 58px; gap: 24px; }
+  .tv-hero h1 { font-size: clamp(37px, 10vw, 46px); line-height: 1.08; }
+  .tv-lead { font-size: 14px; line-height: 1.75; }
+  .tv-heroactions { gap: 9px; margin-top: 24px; }
+  .tv-heroactions .tv-btn { flex: 1 1 100%; width: 100%; }
+  .tv-proof { margin-top: 30px; gap: 14px 20px; }
+  .tv-proof > div { flex: 1 1 40%; min-width: 0; }
+  .tv-dash { padding: 14px; border-radius: 9px; }
+  .tv-pnl { font-size: 29px; }
+  .tv-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .tv-stat { padding: 9px 7px; min-width: 0; }
+  .tv-stat b { font-size: 15px; overflow-wrap: anywhere; }
+  .tv-dashlabel { font-size: 8px; letter-spacing: .06em; }
+  .tv-chart { height: 130px; }
+  .tv-featurewrap { padding: 42px 18px 60px; }
+  .tv-sectionhead { margin-bottom: 28px; }
+  .tv-sectionhead h2 { font-size: clamp(27px, 7vw, 35px); }
+  .tv-features { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .tv-feature { padding: 20px; }
+  .tv-cta { width: calc(100% - 32px); padding: 30px 18px; margin-bottom: 48px; }
+  .tv-cta h2 { font-size: 27px; }
+  .tv-authpanel { padding: max(24px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom)); }
+  .tv-authcard h1 { font-size: clamp(29px, 8vw, 34px); }
+  .tv-field input { min-height: 48px; font-size: 16px; }
+  .tv-authcard .tv-btn { min-height: 48px; }
+}
+
+@media (max-width: 360px) {
+  .tv-brand { font-size: 11px; gap: 7px; }
+  .tv-mark { width: 30px; height: 30px; }
+  .tv-navactions .tv-btn { padding: 8px 8px; font-size: 9px; }
+  .tv-navlinks { gap: 14px; }
+  .tv-hero { padding-left: 15px; padding-right: 15px; }
+  .tv-stats { gap: 4px; }
+  .tv-stat { padding: 8px 5px; }
+  .tv-stat b { font-size: 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-navlinks { scroll-behavior: auto; }
+}
