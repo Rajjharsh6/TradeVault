@@ -1,5 +1,8 @@
 import os
 import uuid
+import hashlib
+import base64
+import json
 from io import BytesIO
 from datetime import datetime, date
 from functools import wraps
@@ -11,6 +14,12 @@ from flask import (
 from dotenv import load_dotenv
 from supabase import create_client, Client
 from flask_wtf.csrf import CSRFProtect
+from flask.sessions import SecureCookieSessionInterface
+from itsdangerous import BadData
+from cryptography.fernet import Fernet, InvalidToken
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 from PIL import Image, UnidentifiedImageError
 
 load_dotenv()
@@ -47,11 +56,80 @@ if is_service_role_key(SUPABASE_KEY):
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
-app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true")
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true",
+    SESSION_COOKIE_NAME="session",
+    MAX_CONTENT_LENGTH=13 * 1024 * 1024,
+)
+
+class EncryptedCookieSessionInterface(SecureCookieSessionInterface):
+    """Encrypt Flask sessions so Supabase refresh tokens aren't readable in browser cookies."""
+
+    def __init__(self, secret_key):
+        key = base64.urlsafe_b64encode(hashlib.sha256(secret_key.encode("utf-8")).digest())
+        self.fernet = Fernet(key)
+
+    def open_session(self, app, request):
+        cookie = request.cookies.get(self.get_cookie_name(app))
+        if not cookie:
+            return self.session_class()
+        try:
+            plaintext = self.fernet.decrypt(cookie.encode("ascii"))
+            data = self.serializer.loads(plaintext.decode("utf-8"))
+            return self.session_class(data)
+        except (InvalidToken, BadData, ValueError, UnicodeDecodeError):
+            # Migrate existing signed (but unencrypted) Flask cookies without forcing logout.
+            legacy_session = super().open_session(app, request)
+            if legacy_session:
+                legacy_session.modified = True
+                return legacy_session
+            return self.session_class()
+
+    def save_session(self, app, session, response):
+        name = self.get_cookie_name(app)
+        domain = self.get_cookie_domain(app)
+        path = self.get_cookie_path(app)
+        secure = self.get_cookie_secure(app)
+        httponly = self.get_cookie_httponly(app)
+        samesite = self.get_cookie_samesite(app)
+
+        if not session:
+            if session.modified:
+                response.delete_cookie(name, domain=domain, path=path, secure=secure,
+                                        httponly=httponly, samesite=samesite)
+            return
+        if not session.modified:
+            return
+
+        payload = self.serializer.dumps(dict(session)).encode("utf-8")
+        encrypted = self.fernet.encrypt(payload).decode("ascii")
+        response.set_cookie(
+            name, encrypted, expires=self.get_expiration_time(app, session),
+            httponly=httponly, domain=domain, path=path,
+            secure=secure, samesite=samesite,
+        )
+        if session.accessed:
+            response.vary.add("Cookie")
+
+
+app.session_interface = EncryptedCookieSessionInterface(SECRET_KEY)
+
+# Render terminates TLS at its proxy. Trust one forwarded client-IP/protocol hop.
+if os.environ.get("TRUST_PROXY", "true").lower() == "true":
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+
 # Only the Supabase anon/publishable key is exposed to the browser React client.
 app.config["SUPABASE_URL_PUBLIC"] = SUPABASE_URL
 app.config["SUPABASE_ANON_KEY_PUBLIC"] = os.environ.get("SUPABASE_ANON_KEY", "")
 csrf = CSRFProtect(app)
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    storage_uri=os.environ.get("RATELIMIT_STORAGE_URI", "memory://"),
+    default_limits=[],
+)
 
 def new_supabase_client() -> Client:
     """Return an isolated Supabase client; never share mutable auth state."""
@@ -74,6 +152,11 @@ def compress_and_upload_screenshot(upload):
         image = Image.open(BytesIO(raw))
         if image.format not in {"JPEG", "PNG", "WEBP"}:
             raise ValueError("Upload a JPG, PNG or WEBP screenshot.")
+        if image.width * image.height > 40_000_000:
+            raise ValueError("Screenshot dimensions are too large. Please use an image under 40 megapixels.")
+        if getattr(image, "n_frames", 1) > 1:
+            raise ValueError("Animated images are not supported. Upload a still screenshot.")
+        image.load()
         image = image.convert("RGB")
         image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
         output = BytesIO()
@@ -132,6 +215,21 @@ def login_required(f):
             return redirect(url_for("login"))
         return f(*args, **kwargs)
     return wrapper
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if request.is_secure:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if session.get("user"):
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 
 @app.context_processor
@@ -286,6 +384,7 @@ def index():
 
 
 @app.route("/login", methods=["GET", "POST"])
+@limiter.limit("5 per minute", methods=["POST"])
 def login():
     if request.method == "GET":
         if session.get("user"):
@@ -319,12 +418,14 @@ def login():
             else:
                 flash("Invalid email or password.", "error")
         except Exception as e:
-            flash(f"Login failed: {str(e)}", "error")
+            app.logger.warning("TradeVault login failed")
+            flash("Unable to sign in with those details. Please try again.", "error")
 
     return render_template("login.html")
 
 
 @app.route("/register", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
 def register():
     if request.method == "GET":
         if session.get("user"):
@@ -362,12 +463,14 @@ def register():
             else:
                 flash("Registration failed. Please try again.", "error")
         except Exception as e:
-            flash(f"Registration failed: {str(e)}", "error")
+            app.logger.warning("TradeVault registration failed")
+            flash("Registration could not be completed. Please check your details and try again.", "error")
 
     return render_template("register.html")
 
 
 @app.route("/forgot-password", methods=["GET", "POST"])
+@limiter.limit("3 per hour", methods=["POST"])
 def forgot_password():
     if request.method == "GET":
         return render_template("react_auth.html", auth_page="forgot")
@@ -389,6 +492,7 @@ def forgot_password():
 
 
 @app.route("/reset-password", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
 def reset_password():
     if request.method == "GET":
         return render_template("react_auth.html", auth_page="reset")
@@ -455,8 +559,14 @@ def auth_callback():
 
 @app.route("/auth/session", methods=["POST"])
 @csrf.exempt
+@limiter.limit("20 per minute")
 def create_web_session():
     """Bridge a verified Supabase JS session into the existing Flask session."""
+    origin = request.headers.get("Origin", "").rstrip("/")
+    expected_origin = f"{request.scheme}://{request.host}".rstrip("/")
+    if not origin or origin != expected_origin:
+        return jsonify({"ok": False, "error": "Request origin could not be verified."}), 403
+
     payload = request.get_json(silent=True) or {}
     access_token = (payload.get("access_token") or "").strip()
     refresh_token = (payload.get("refresh_token") or "").strip()
@@ -517,6 +627,7 @@ def dashboard():
 
 @app.route("/add-trade", methods=["GET", "POST"])
 @login_required
+@limiter.limit("20 per hour", methods=["POST"])
 def add_trade():
     if request.method == "POST":
         user_id = session["user"]["id"]
@@ -664,6 +775,7 @@ def view_trade(trade_id):
 
 @app.route("/trade/<trade_id>/edit", methods=["GET", "POST"])
 @login_required
+@limiter.limit("20 per hour", methods=["POST"])
 def edit_trade(trade_id):
     user_id = session["user"]["id"]
     client = get_user_client()
@@ -901,6 +1013,7 @@ def profile():
 
 @app.route("/security", methods=["GET", "POST"])
 @login_required
+@limiter.limit("5 per hour", methods=["POST"])
 def security():
     if request.method == "POST":
         new_password = request.form.get("new_password", "")
@@ -919,7 +1032,8 @@ def security():
             client.auth.update_user({"password": new_password})
             flash("Password updated successfully.", "success")
         except Exception as e:
-            flash(f"Could not update password: {str(e)}", "error")
+            app.logger.exception("TradeVault password update failed")
+            flash("Could not update your password. Please try again.", "error")
 
         return redirect(url_for("security"))
 
@@ -929,6 +1043,16 @@ def security():
 # =========================================================
 # ERROR HANDLERS
 # =========================================================
+
+@app.errorhandler(413)
+def request_too_large(error):
+    return render_template("error.html", code=413, message="The uploaded file or request is too large."), 413
+
+
+@app.errorhandler(429)
+def rate_limit_error(error):
+    return render_template("error.html", code=429, message="Too many attempts. Please wait a little and try again."), 429
+
 
 @app.errorhandler(404)
 def not_found_error(error):
