@@ -93,12 +93,12 @@
                 <input type="text" id="emotions" name="emotions" placeholder="e.g. Confident, Anxious" value="{{ form_data.emotions or '' }}">
             </div>
             <div class="form-group screenshot-upload-field">
-                <label for="screenshot">Trade Screenshot</label>
-                <input type="file" id="screenshot" name="screenshot" accept="image/jpeg,image/png,image/webp">
-                <small>JPG, PNG or WEBP · up to 12 MB. Automatically resized and compressed before secure storage.</small>
-                <div id="screenshotPreview" class="screenshot-preview" hidden><img id="screenshotPreviewImage" alt="Screenshot preview"><span id="screenshotSize"></span></div>
+                <label for="screenshot">Trade Screenshots</label>
+                <input type="file" id="screenshot" name="screenshots" accept="image/jpeg,image/png,image/webp" multiple>
+                <small>Select up to 5 JPG, PNG or WEBP screenshots. Each file can be up to 12 MB; images are automatically resized and compressed before secure storage.</small>
+                <div id="screenshotPreview" class="screenshot-preview" hidden><span id="screenshotSize"></span></div>
                 <div class="form-group" style="margin-top:12px">
-                    <button type="button" class="btn btn-secondary" id="analyzeTradingView">✨ Analyse TradingView screenshot with Gemini</button>
+                    <button type="button" class="btn btn-secondary" id="analyzeTradingView">✨ Analyse TradingView screenshots with Gemini</button>
                     <p id="aiImportStatus" role="status" aria-live="polite" style="margin:8px 0 0;font-size:13px;color:var(--text-muted,#64748b)">Upload a TradingView chart, then analyse it to prefill visible details.</p>
                     <p id="aiImportReview" hidden style="margin:6px 0 0;font-size:13px;color:var(--text-muted,#64748b)"></p>
                 </div>
@@ -133,43 +133,77 @@ document.addEventListener('DOMContentLoaded', function () {
   if (!analyzeButton || !screenshotInput || !status) return;
   const fieldNames = ['trade_date','symbol','direction','timeframe','entry_price','exit_price','stop_loss','take_profit','strategy'];
 
-  analyzeButton.addEventListener('click', async function () {
-    if (!screenshotInput.files || !screenshotInput.files[0]) {
-      status.textContent = 'Choose your TradingView screenshot first.';
+  screenshotInput.addEventListener('change', function () {
+    const count = screenshotInput.files ? screenshotInput.files.length : 0;
+    const preview = document.getElementById('screenshotPreview');
+    const size = document.getElementById('screenshotSize');
+    if (count > 5) {
+      screenshotInput.value = '';
+      if (preview) preview.hidden = true;
+      status.textContent = 'You can select up to 5 screenshots.';
       return;
     }
-    const formData = new FormData();
-    formData.append('screenshot', screenshotInput.files[0]);
+    if (preview && size) {
+      preview.hidden = count === 0;
+      size.textContent = count ? count + ' screenshot(s) selected' : '';
+    }
+    if (count) status.textContent = count + ' screenshot(s) ready. You can analyse them together or save them with this trade.';
+  });
+
+  analyzeButton.addEventListener('click', async function () {
+    const files = Array.from(screenshotInput.files || []);
+    if (!files.length) {
+      status.textContent = 'Choose at least one TradingView screenshot first.';
+      return;
+    }
+    if (files.length > 5) {
+      status.textContent = 'You can analyse up to 5 screenshots at a time.';
+      return;
+    }
     const csrfInput = document.querySelector('input[name="csrf_token"]');
     analyzeButton.disabled = true;
-    analyzeButton.textContent = 'Analysing screenshot…';
-    status.textContent = 'Gemini is reading the TradingView chart. This may take a few seconds.';
+    analyzeButton.textContent = 'Analysing screenshots…';
     review.hidden = true;
+    const filled = new Set();
+    const notes = [];
+    let confidenceTotal = 0;
+    let successful = 0;
     try {
-      const response = await fetch('/api/ai/tradingview-extract', {
-        method:'POST', headers:{'X-CSRFToken':csrfInput ? csrfInput.value : ''},
-        body:formData, credentials:'same-origin'
-      });
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not analyse screenshot.');
-      let filled = [];
-      fieldNames.forEach(function(name) {
-        const value = data.fields ? data.fields[name] : null;
-        const input = document.getElementById(name);
-        if (input && value !== null && value !== undefined && value !== '' && !input.value) {
-          input.value = value;
-          filled.push(name.replaceAll('_',' '));
+      for (let index = 0; index < files.length; index++) {
+        status.textContent = 'Gemini is analysing screenshot ' + (index + 1) + ' of ' + files.length + '…';
+        const formData = new FormData();
+        formData.append('screenshot', files[index]);
+        const response = await fetch('/api/ai/tradingview-extract', {
+          method:'POST', headers:{'X-CSRFToken':csrfInput ? csrfInput.value : ''},
+          body:formData, credentials:'same-origin'
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) {
+          notes.push(files[index].name + ': ' + (data.error || 'Analysis failed.'));
+          continue;
         }
-      });
+        successful++;
+        confidenceTotal += Number(data.confidence) || 0;
+        fieldNames.forEach(function(name) {
+          const value = data.fields ? data.fields[name] : null;
+          const input = document.getElementById(name);
+          if (input && value !== null && value !== undefined && value !== '' && !input.value) {
+            input.value = value;
+            filled.add(name.replaceAll('_',' '));
+          }
+        });
+        if (data.notes) notes.push(files[index].name + ': ' + data.notes);
+      }
       syncResult();
-      status.textContent = 'Analysis complete. ' + filled.length + ' field(s) prefilled. Confidence: ' + Math.round((Number(data.confidence)||0)*100) + '%.';
-      review.textContent = (data.message || 'Review the extracted details before saving.') + (data.notes ? ' Note: ' + data.notes : '');
+      if (!successful) throw new Error(notes.join(' ') || 'Could not analyse the selected screenshots.');
+      status.textContent = 'Analysis complete: ' + successful + '/' + files.length + ' screenshot(s). ' + filled.size + ' field(s) prefilled. Average confidence: ' + Math.round((confidenceTotal / successful) * 100) + '%.';
+      review.textContent = 'Review all extracted details before saving.' + (notes.length ? ' ' + notes.join(' | ') : '');
       review.hidden = false;
     } catch(error) {
       status.textContent = error.message || 'Analysis failed. You can still enter details manually.';
     } finally {
       analyzeButton.disabled = false;
-      analyzeButton.textContent = '✨ Analyse TradingView screenshot with Gemini';
+      analyzeButton.textContent = '✨ Analyse TradingView screenshots with Gemini';
     }
   });
 });
