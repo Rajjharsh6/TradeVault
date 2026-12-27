@@ -783,7 +783,11 @@ Rules:
 - confidence is 0 to 1. notes briefly identify missing/ambiguous information, without recommendations.
 """
     body = {"contents":[{"parts":[{"text":prompt},{"inlineData":{"mimeType":"image/jpeg","data":image_b64}}]}],
-            "generationConfig":{"responseMimeType":"application/json","maxOutputTokens":700}}
+            "generationConfig":{
+                "responseMimeType":"application/json",
+                "maxOutputTokens":2048,
+                "thinkingConfig":{"thinkingLevel":"low","includeThoughts":False}
+            }}
     endpoint=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     api_request=urllib.request.Request(endpoint,data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type":"application/json","x-goog-api-key":api_key},method="POST")
@@ -801,9 +805,37 @@ Rules:
         app.logger.warning("Gemini screenshot extraction request failed")
         return jsonify({"ok":False,"error":"Could not reach Gemini. Check the connection and try again."}),502
     try:
-        parts=provider_data["candidates"][0]["content"]["parts"]
-        response_text=next(part["text"] for part in parts if part.get("text"))
-        extracted=json.loads(response_text)
+        candidate = provider_data["candidates"][0]
+        parts = candidate.get("content", {}).get("parts", [])
+        # Gemini 3 can return thought parts before its user-facing answer.
+        response_text = next(
+            (part.get("text", "").strip() for part in reversed(parts)
+             if isinstance(part, dict) and part.get("text", "").strip()
+             and not part.get("thought", False)),
+            ""
+        )
+        if not response_text:
+            finish_reason = candidate.get("finishReason", "UNKNOWN")
+            usage = provider_data.get("usageMetadata", {})
+            app.logger.warning(
+                "Gemini screenshot extraction had no final text (finish=%s, output_tokens=%s)",
+                finish_reason, usage.get("candidatesTokenCount")
+            )
+            if finish_reason == "MAX_TOKENS":
+                return jsonify({"ok":False,"error":"Gemini used its response budget before returning the extracted fields. Please retry."}),502
+            return jsonify({"ok":False,"error":"Gemini did not return an extraction result. Please retry or enter details manually."}),502
+
+        cleaned_text = response_text.strip()
+        fence = chr(96) * 3
+        if cleaned_text.startswith(fence):
+            cleaned_text = cleaned_text.strip(chr(96)).removeprefix("json").strip()
+        try:
+            extracted = json.loads(cleaned_text)
+        except json.JSONDecodeError:
+            start, end = cleaned_text.find("{"), cleaned_text.rfind("}")
+            if start < 0 or end <= start:
+                raise
+            extracted = json.loads(cleaned_text[start:end + 1])
     except (KeyError,IndexError,StopIteration,TypeError,json.JSONDecodeError):
         app.logger.warning("Gemini screenshot extraction returned an unreadable response")
         return jsonify({"ok":False,"error":"Gemini returned an unreadable result. Please retry or enter details manually."}),502
