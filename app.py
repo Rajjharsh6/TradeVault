@@ -3,6 +3,7 @@ import uuid
 import hashlib
 import base64
 import json
+from urllib.parse import unquote, urlsplit
 from io import BytesIO
 from datetime import datetime, date
 from functools import wraps
@@ -177,8 +178,26 @@ def compress_and_upload_screenshot(upload):
 def screenshot_display_url(stored_value):
     if not stored_value:
         return None
-    if stored_value.startswith("http://") or stored_value.startswith("https://"):
-        return stored_value
+
+    # Older records may contain a public Supabase Storage URL. Convert known
+    # TradeVault bucket URLs back to object paths so they can be signed after
+    # the bucket is switched to private; preserve unrelated external URLs.
+    if stored_value.startswith(("http://", "https://")):
+        path = urlsplit(stored_value).path
+        markers = (
+            f"/storage/v1/object/public/{SUPABASE_STORAGE_BUCKET}/",
+            f"/storage/v1/object/sign/{SUPABASE_STORAGE_BUCKET}/",
+            f"/storage/v1/object/authenticated/{SUPABASE_STORAGE_BUCKET}/",
+        )
+        object_path = None
+        for marker in markers:
+            if marker in path:
+                object_path = unquote(path.split(marker, 1)[1])
+                break
+        if not object_path:
+            return stored_value
+        stored_value = object_path
+
     result = get_user_client().storage.from_(SUPABASE_STORAGE_BUCKET).create_signed_url(stored_value, 3600)
     return result.get("signedURL") or result.get("signedUrl")
 
