@@ -768,7 +768,7 @@ def extract_tradingview_screenshot():
             return jsonify({"ok": False, "error": "Animated images are not supported. Upload a still screenshot."}), 400
         image.load()
         image = image.convert("RGB")
-        image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+        image.thumbnail((2560, 2560), Image.Resampling.LANCZOS)
         encoded_image = BytesIO()
         image.save(encoded_image, format="JPEG", quality=92, optimize=True)
         image_b64 = base64.b64encode(encoded_image.getvalue()).decode("ascii")
@@ -874,15 +874,27 @@ CONFIDENCE:
         if trade_date: datetime.strptime(trade_date,"%Y-%m-%d")
     except ValueError:
         trade_date=""
+    field_confidence = extracted.get("field_confidence") if isinstance(extracted.get("field_confidence"), dict) else {}
     fields={"symbol":symbol,"direction":direction,"trade_date":trade_date,"timeframe":timeframe,
         "entry_price":_clean_ai_number(extracted.get("entry_price")),
         "exit_price":_clean_ai_number(extracted.get("exit_price")),
         "stop_loss":_clean_ai_number(extracted.get("stop_loss")),
         "take_profit":_clean_ai_number(extracted.get("take_profit")),"strategy":strategy,
+        "market_condition":str(extracted.get("market_condition") or "").strip()[:40],
         "lot_size":None,"risk_percent":None,"profit_loss":None}
-    confidence=_clean_ai_number(extracted.get("confidence"))
-    confidence=max(0.0,min(1.0,confidence)) if confidence is not None else 0.0
-    return jsonify({"ok":True,"fields":fields,"confidence":confidence,
+    clean_confidence = {}
+    for name, value in fields.items():
+        if name in {"lot_size", "risk_percent", "profit_loss"}:
+            continue
+        raw_confidence = _clean_ai_number(field_confidence.get(name))
+        score = max(0.0, min(1.0, raw_confidence)) if raw_confidence is not None else 0.0
+        clean_confidence[name] = score
+        if value not in (None, "") and score < 0.70:
+            fields[name] = None if name in {"entry_price", "exit_price", "stop_loss", "take_profit"} else ""
+    populated_scores = [clean_confidence[k] for k, v in fields.items()
+                        if k in clean_confidence and v not in (None, "")]
+    confidence = round(sum(populated_scores) / len(populated_scores), 2) if populated_scores else 0.0
+    return jsonify({"ok":True,"fields":fields,"field_confidence":clean_confidence,"confidence":confidence,
         "notes":str(extracted.get("notes") or "").strip()[:240],
         "message":"Review every field before saving. Missing execution details have been left blank."})
 
