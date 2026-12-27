@@ -39,13 +39,49 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    // Sidebar toggle (mobile)
+    // Accessible mobile navigation drawer.
     var toggleBtn = document.getElementById("sidebarToggle");
     var sidebar = document.getElementById("sidebar");
     if (toggleBtn && sidebar) {
+        var backdrop = document.querySelector(".tv-sidebar-backdrop");
+        if (!backdrop) {
+            backdrop = document.createElement("button");
+            backdrop.type = "button";
+            backdrop.className = "tv-sidebar-backdrop";
+            backdrop.setAttribute("aria-label", "Close navigation menu");
+            backdrop.hidden = true;
+            document.body.appendChild(backdrop);
+        }
+
+        function closeSidebar() {
+            sidebar.classList.remove("open");
+            document.body.classList.remove("tv-sidebar-open");
+            toggleBtn.setAttribute("aria-expanded", "false");
+            backdrop.hidden = true;
+        }
+
+        function openSidebar() {
+            sidebar.classList.add("open");
+            document.body.classList.add("tv-sidebar-open");
+            toggleBtn.setAttribute("aria-expanded", "true");
+            backdrop.hidden = false;
+        }
+
+        toggleBtn.setAttribute("aria-controls", "sidebar");
+        toggleBtn.setAttribute("aria-expanded", "false");
         toggleBtn.addEventListener("click", function () {
-            sidebar.classList.toggle("open");
+            sidebar.classList.contains("open") ? closeSidebar() : openSidebar();
         });
+        backdrop.addEventListener("click", closeSidebar);
+        sidebar.querySelectorAll("a.nav-item").forEach(function (link) {
+            link.addEventListener("click", closeSidebar);
+        });
+        document.addEventListener("keydown", function (event) {
+            if (event.key === "Escape") closeSidebar();
+        });
+        window.addEventListener("resize", function () {
+            if (window.innerWidth > 768) closeSidebar();
+        }, { passive: true });
     }
 });
 
