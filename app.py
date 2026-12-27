@@ -101,6 +101,8 @@ class EncryptedCookieSessionInterface(SecureCookieSessionInterface):
                                         httponly=httponly, samesite=samesite)
             return
         if not session.modified:
+            if session.accessed:
+                response.vary.add("Cookie")
             return
 
         payload = self.serializer.dumps(dict(session)).encode("utf-8")
@@ -407,6 +409,7 @@ def login():
                 {"email": email, "password": password}
             )
             if response.user and response.session:
+                session.clear()
                 session["user"] = {
                     "id": response.user.id,
                     "email": response.user.email,
@@ -1016,8 +1019,13 @@ def profile():
 @limiter.limit("5 per hour", methods=["POST"])
 def security():
     if request.method == "POST":
+        current_password = request.form.get("current_password", "")
         new_password = request.form.get("new_password", "")
         confirm_password = request.form.get("confirm_password", "")
+
+        if not current_password:
+            flash("Enter your current password to confirm this change.", "error")
+            return redirect(url_for("security"))
 
         if len(new_password) < 8:
             flash("New password must be at least 8 characters long.", "error")
@@ -1028,8 +1036,16 @@ def security():
             return redirect(url_for("security"))
 
         try:
-            client = get_user_client()
+            client = new_supabase_client()
+            verified = client.auth.sign_in_with_password({
+                "email": session["user"]["email"],
+                "password": current_password,
+            })
+            if not verified.user or verified.user.id != session["user"]["id"] or not verified.session:
+                raise ValueError("Current password verification failed.")
             client.auth.update_user({"password": new_password})
+            session["access_token"] = verified.session.access_token
+            session["refresh_token"] = verified.session.refresh_token
             flash("Password updated successfully.", "success")
         except Exception as e:
             app.logger.exception("TradeVault password update failed")
@@ -1065,4 +1081,4 @@ def internal_error(error):
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG", "false").lower() == "true")
