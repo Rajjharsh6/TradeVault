@@ -23,16 +23,17 @@ create table if not exists public.profiles (
 alter table public.profiles enable row level security;
 
 create policy "profiles_select_own"
-    on public.profiles for select
+    on public.profiles for select to authenticated
     using (auth.uid() = id);
 
 create policy "profiles_insert_own"
-    on public.profiles for insert
+    on public.profiles for insert to authenticated
     with check (auth.uid() = id);
 
 create policy "profiles_update_own"
-    on public.profiles for update
-    using (auth.uid() = id);
+    on public.profiles for update to authenticated
+    using (auth.uid() = id)
+    with check (auth.uid() = id);
 
 -- Automatically create a profile row when a new user signs up
 create or replace function public.handle_new_user()
@@ -43,7 +44,7 @@ begin
     on conflict (id) do nothing;
     return new;
 end;
-$$ language plpgsql security definer;
+$ language plpgsql security definer set search_path = '';
 
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
@@ -85,19 +86,20 @@ alter table public.trades drop constraint if exists trades_result_check;
 alter table public.trades enable row level security;
 
 create policy "trades_select_own"
-    on public.trades for select
+    on public.trades for select to authenticated
     using (auth.uid() = user_id);
 
 create policy "trades_insert_own"
-    on public.trades for insert
+    on public.trades for insert to authenticated
     with check (auth.uid() = user_id);
 
 create policy "trades_update_own"
-    on public.trades for update
-    using (auth.uid() = user_id);
+    on public.trades for update to authenticated
+    using (auth.uid() = user_id)
+    with check (auth.uid() = user_id);
 
 create policy "trades_delete_own"
-    on public.trades for delete
+    on public.trades for delete to authenticated
     using (auth.uid() = user_id);
 
 create index if not exists idx_trades_user_id on public.trades(user_id);
